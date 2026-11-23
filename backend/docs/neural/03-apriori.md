@@ -117,7 +117,7 @@ ORDER BY lift DESC
      - **Mực xé tẩm gia vị Đầm Sen hũ 100g** (Count >= 3, Lift > 1.2)
      - **Đậu phộng vị BBQ Tân Tân gói 20g**
    - Trên **AI Dashboard -> Live Feedback Stream**:
-     - Các lon Bia xuất hiện với Badge màu tím: **`two_tower_onnx`**.
+     - Các lon Bia xuất hiện với Badge màu tím: **`hybrid_ai`**.
      - Các món mồi nhậu xuất hiện với Badge màu vàng: **`apriori`** kèm dòng **`AI Score`** (VD: `0.0884`) thể hiện mạng nơ-ron ONNX trực tiếp định vị và chấm điểm.
 
 4. **Tại sao kết quả này chứng minh Apriori & Deep Learning hoạt động chuẩn xác?**:

@@ -95,8 +95,8 @@ class HybridRecommendationService extends EventEmitter {
                                 product_id: pid,
                                 final_score: score,
                                 scores: { content: score, cf: 0, apriori: 0, personal: 0 },
-                                sources: ['two_tower_onnx'],
-                                topSource: 'two_tower_onnx',
+                                sources: ['hybrid_ai'],
+                                topSource: 'hybrid_ai',
                                 rawProduct
                             };
                         } else {
@@ -104,7 +104,7 @@ class HybridRecommendationService extends EventEmitter {
                                 product_id: pid,
                                 final_score: score,
                                 scores: { content: 0, cf: 0, apriori: score, personal: 0 },
-                                sources: ['two_tower_onnx', 'apriori'],
+                                sources: ['hybrid_ai', 'apriori'],
                                 topSource: 'apriori',
                                 rawProduct
                             };

@@ -54,7 +54,7 @@ flowchart TD
    - Tìm kiếm các sản phẩm bán kèm mạnh nhất (Lift > 1.2) trong cache Apriori liên quan đến các sản phẩm tìm được từ RAG.
    - Gộp và loại bỏ trùng lặp: `expandedCandidates = [...ragCandidates, ...aprioriCandidates]`.
    - ONNX score cho TẤT CẢ ứng viên → Wide Layer áp dụng `co_purchase_lift` boost → Đẩy sản phẩm bán kèm (Snack) lên vị trí cao.
-   - Sản phẩm bán kèm được gán nhãn source `[two_tower_onnx, apriori]` minh bạch.
+   - Sản phẩm bán kèm được gán nhãn source `[hybrid_ai, apriori]` minh bạch.
 
 ---
 
@@ -67,7 +67,7 @@ flowchart TD
 | **Kích thước Embedding** | `USER_EMB_DIM = 64`, `PERSONA_EMB_DIM = 8`, `SBERT_DIM = 768` |
 | **Độ dài Output Vector** | 64 chiều (`TOWER_OUTPUT_DIM = 64`) |
 | **Mô hình xuất bản** | `ai-service/models/two_tower_model.onnx` |
-| **Badge hiển thị UI** | `[two_tower_onnx]` (Màu tím nhạt / Purple) |
+| **Badge hiển thị UI** | `[hybrid_ai]` (Màu tím nhạt / Purple) |
 
 ---
 
@@ -83,7 +83,7 @@ flowchart TD
    - Nhập bất kỳ câu hỏi nào trên Chatbot (ví dụ: `"Tư vấn cho tôi mặt hàng ăn sáng"`).
 
 3. **Kết quả kỳ vọng**:
-   - Mọi sản phẩm trả về trên Stream Dashboard đều gắn nhãn Badge tím: `[two_tower_onnx]`.
+   - Mọi sản phẩm trả về trên Stream Dashboard đều gắn nhãn Badge tím: `[hybrid_ai]`.
    - **Đặc trưng nhận diện**: Biểu đồ **Ensemble Weight Evolution** trên Dashboard sẽ **đứng yên (Flat Line)** vì ở chế độ Two-Tower, hệ thống bỏ qua phương trình tuyến tính $\alpha, \beta, \gamma, \delta$ cũ để sử dụng điểm số Dot-Product trực tiếp từ Mạng Nơ-ron!
 
 ---

@@ -331,7 +331,7 @@ export default function HomeMerchandising() {
                     key={product.id}
                     product={product}
                     onAddToCart={handleAddToCart}
-                    trackingSource={product.topSource || product.source || 'two_tower_onnx'}
+                    trackingSource={product.topSource || product.source || 'hybrid_ai'}
                   />
                 ))}
               </div>

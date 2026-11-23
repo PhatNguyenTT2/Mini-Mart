@@ -34,7 +34,7 @@ module.exports = function feedbackRoutes(hybridService) {
                 });
             }
 
-            const validSources = ['content', 'cf', 'apriori', 'session', 'organic', 'two_tower_onnx'];
+            const validSources = ['content', 'cf', 'apriori', 'session', 'organic', 'hybrid_ai', 'two_tower_onnx'];
             const validActions = ['recommended', 'hovered', 'clicked', 'added_to_cart', 'purchased'];
 
             if (!validSources.includes(source)) {

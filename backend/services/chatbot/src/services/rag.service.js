@@ -400,7 +400,7 @@ class RAGService {
 
                 hybridResults = await this.hybridService.score(
                     candidateProducts, customerId, storeId, customerContext.type,
-                    { excludePurchased: !isGeneralRecQuery, personaCluster, isGeneralRecQuery }
+                    { excludePurchased: !isGeneralRecQuery, personaCluster, isGeneralRecQuery, contextProductId: intentMeta?.contextProductId ?? null }
                 );
 
                 logger.info({
@@ -751,7 +751,7 @@ class RAGService {
                     // Priority 3: CF fallback item injected via candidateProducts (has content from product_knowledge_base)
                     const candidate = candidateProducts.find(c => Number(c.product_id) === pid);
                     if (candidate) {
-                        return { ...candidate, ensemble_score: item.final_score, ensemble_sources: item.sources, top_source: item.topSource || 'two_tower_onnx' };
+                        return { ...candidate, ensemble_score: item.final_score, ensemble_sources: item.sources, top_source: item.topSource || 'hybrid_ai' };
                     }
 
                     return null;

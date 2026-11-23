@@ -70,7 +70,7 @@ flowchart TD
 3. **Kết quả kỳ vọng trên giao diện**:
    - Chatbot gửi danh sách gợi ý mồi nhậu và đồ uống (Bia Sài Gòn, Bia Tiger, Chân gà ớt rừng, Mực xé tẩm gia vị).
    - Trên **AI Dashboard -> Live Feedback Stream**:
-     - Các sản phẩm cá nhân hóa dành cho Dân nhậu từ thuật toán CF được sắp xếp ở vị trí hàng đầu với Badge xanh dương **`[cf]`** (hoặc `[two_tower_onnx, cf]`).
+     - Các sản phẩm cá nhân hóa dành cho Dân nhậu từ thuật toán CF được sắp xếp ở vị trí hàng đầu với Badge xanh dương **`[cf]`** (hoặc `[hybrid_ai, cf]`).
      - Dòng **`AI Score`** (VD: `0.0884`) thể hiện Mô Hình ONNX Two-Tower trực tiếp chấm điểm dựa trên User Embedding Vector của `customer_301`.
 
 4. **Tại sao kết quả này chứng minh CF & Neural Network hoạt động đúng?**:

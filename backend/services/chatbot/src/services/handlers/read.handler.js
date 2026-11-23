@@ -7,6 +7,12 @@
 const { getPersonalizationContext, getCoPurchaseHint } = require('../context.helper');
 const logger = require('../../../../../shared/common/logger');
 
+// Most recently mentioned / added product, used by the AI ranker as rule context.
+function lastMentionedProductId(session) {
+  const id = Number(session?.metadata?.lastMentionedProducts?.[0]?.id);
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
 class ReadHandler {
   constructor(ctx) {
     this.chatRepo = ctx.chatRepo;
@@ -45,9 +51,10 @@ class ReadHandler {
       : null;
     const chatHistory = await this.utils.getRecentHistory(session.id);
 
+    const contextProductId = lastMentionedProductId(session);
     const result = (intentMeta && intentMeta.isTransactional)
-      ? await this.ragService.recommend(userMessage, storeId, customerId, chatHistory, intentMeta)
-      : await this.ragService.recommend(userMessage, storeId, customerId, chatHistory);
+      ? await this.ragService.recommend(userMessage, storeId, customerId, chatHistory, { ...intentMeta, contextProductId })
+      : await this.ragService.recommend(userMessage, storeId, customerId, chatHistory, { contextProductId });
 
     return {
       content: result.content,
@@ -347,7 +354,8 @@ class ReadHandler {
       const chatHistory = await this.utils.getRecentHistory(sessionId);
 
       const result = await this.ragService.recommend(
-        userMessage, storeId, customerId, chatHistory
+        userMessage, storeId, customerId, chatHistory,
+        { contextProductId: typeof session === 'object' ? lastMentionedProductId(session) : null }
       );
       return {
         content: result.content,

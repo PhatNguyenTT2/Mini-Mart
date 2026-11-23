@@ -58,7 +58,7 @@
   - Thực hiện lại các truy vấn trên Chatbot:
     - Hỏi *"Tôi muốn mua bia Heineken"* $\rightarrow$ Badge hiển thị **`[apriori]`** kèm Khô gà/Coca-Cola.
     - Hỏi *"Gợi ý cho tôi vài món"* $\rightarrow$ Badge hiển thị **`[cf]`** dựa trên lịch sử mua.
-  - Bấm toggle lần nữa $\rightarrow$ Nút chuyển lại **🟢 AI Fast Path (ONNX) Active** $\rightarrow$ Mạng Two-Tower tiếp tục chấm điểm Deep Learning với badge tím **`[two_tower_onnx]`**.
+  - Bấm toggle lần nữa $\rightarrow$ Nút chuyển lại **🟢 AI Fast Path (ONNX) Active** $\rightarrow$ Mạng Two-Tower tiếp tục chấm điểm Deep Learning với badge tím **`[hybrid_ai]`**.
 
 - **Phương Án 2 (Giả lập sự cố Hạ tầng - Stop Container AI)**:
   - Gõ lệnh tại Terminal:
@@ -76,7 +76,7 @@
 |:---|:---|:---|
 | **Kiến trúc** | Neural Network (User Tower + Item Tower) | Multi-Source Ensemble (Content + CF + Apriori) |
 | **Mô hình** | Deep Learning (Black-box, ONNX runtime) | Rule-based & Static Weights ($\alpha, \beta, \gamma, \delta$) |
-| **Badge hiển thị** | 🟣 **`[two_tower_onnx]` (Tím)** | 🔵 `[content]`, 🟧 `[apriori]`, 🟩 `[cf]`, 🟨 `[session]` |
+| **Badge hiển thị** | 🟣 **`[hybrid_ai]` (Tím)** | 🔵 `[content]`, 🟧 `[apriori]`, 🟩 `[cf]`, 🟨 `[session]` |
 | **Latency** | **< 1ms** | 10ms - 25ms |
 | **Biểu đồ Weight Evolution** | **Đứng yên (flat line)** — Không dùng trọng số tĩnh | **Cập nhật** sau Nightly Batch |
 
@@ -88,7 +88,7 @@
 > **Trả lời**: Tầng 1 là mạng nơ-ron sâu (Two-Tower) đã nén toàn bộ tri thức vào vector ẩn 64 chiều. Điểm số sinh ra từ hàm Sigmoid/Cosine Similarity chứ không dùng tổ hợp tuyến tính $\alpha \cdot S_{content} + \beta \cdot S_{cf}$. Việc biểu đồ đứng yên chứng minh hệ thống đang phục vụ hoàn toàn bằng AI Fast Path.
 
 ### Q2: "Làm thế nào chứng minh được Two-Tower tốt hơn các thuật toán truyền thống?"
-> **Trả lời**: Trên widget **Source Performance**, ta so sánh trực tiếp CVR (Tỷ lệ chuyển đổi mua hàng) của thanh màu Tím `two_tower_onnx` so với các thanh màu cũ. Kết quả thực nghiệm cho thấy Two-Tower đạt CVR vượt trội nhờ khả năng capture phi tuyến tính giữa người dùng và sản phẩm.
+> **Trả lời**: Trên widget **Source Performance**, ta so sánh trực tiếp CVR (Tỷ lệ chuyển đổi mua hàng) của thanh màu Tím `hybrid_ai` so với các thanh màu cũ. Kết quả thực nghiệm cho thấy Two-Tower đạt CVR vượt trội nhờ khả năng capture phi tuyến tính giữa người dùng và sản phẩm.
 
 ### Q3: "Nếu container AI bị sập thì hệ thống xử lý ra sao?"
 > **Trả lời**: Bộ ngắt mạch Circuit Breaker trong Node.js backend sẽ bắt lỗi connection ECONNREFUSED trong vòng < 1ms, lập tức chuyển hướng lưu lượng sang Tầng 2 Fallback Ensemble. Người dùng hoàn toàn không thấy thông báo lỗi.

@@ -179,7 +179,7 @@ Hệ thống sử dụng trọng số mặc định: `α (Content) = 0.40`, `β 
 
 > **Mục đích:** Chứng minh mạng nơ-ron Học Sâu Wide & Deep Two-Tower (ONNX) đang trực tiếp phục vụ gợi ý trong môi trường Production — biến "Hộp Đen" (Black-box) thành trực quan trên Dashboard.
 >
-> **Điểm nhấn:** Huy hiệu màu Tím (**`[two_tower_onnx]`**) nổi bật trên Dashboard minh chứng luồng dữ liệu đang chạy qua động cơ AI Fast Path với latency < 1ms.
+> **Điểm nhấn:** Huy hiệu màu Tím (**`[hybrid_ai]`**) nổi bật trên Dashboard minh chứng luồng dữ liệu đang chạy qua động cơ AI Fast Path với latency < 1ms.
 
 **Thao tác:**
 
@@ -190,7 +190,7 @@ Hệ thống sử dụng trọng số mặc định: `α (Content) = 0.40`, `β 
 | 2 | Gõ: **"Tôi muốn mua bia Heineken"** (như ACT 2) | Chatbot |
 | 3 | Nhận kết quả gợi ý sản phẩm | Chatbot |
 | 4 | **Mở Dashboard → tab "AI Insights"** | Dashboard |
-| 5 | Chỉ vào **Live Feedback Stream**: xuất hiện badge màu tím **`[two_tower_onnx]`** | Dashboard |
+| 5 | Chỉ vào **Live Feedback Stream**: xuất hiện badge màu tím **`[hybrid_ai]`** | Dashboard |
 | 6 | Chỉ vào **Source Performance Chart**: cột **Two-Tower AI** màu tím xuất hiện | Dashboard |
 
 **Hình ảnh hiển thị thực tế trên Dashboard:**
@@ -199,11 +199,11 @@ Hệ thống sử dụng trọng số mặc định: `α (Content) = 0.40`, `β 
 ┌────────────────────────────────────────────────────────────────────────┐
 │ LIVE FEEDBACK STREAM                                        ● Live     │
 ├────────────────────────────────────────────────────────────────────────┤
-│ User #51  •  Just now                        [two_tower_onnx] (Purple) │
+│ User #51  •  Just now                        [hybrid_ai] (Purple) │
 │ 👁️ Recommended: Bia Heineken Silver lon 330ml                          │
 │ AI Score: 0.8912                                                       │
 ├────────────────────────────────────────────────────────────────────────┤
-│ User #51  •  Just now                        [two_tower_onnx] (Purple) │
+│ User #51  •  Just now                        [hybrid_ai] (Purple) │
 │ 👁️ Recommended: Khô gà lá chanh G kitchen                             │
 │ AI Score: 0.7645                                                       │
 └────────────────────────────────────────────────────────────────────────┘
@@ -215,14 +215,14 @@ Hệ thống sử dụng trọng số mặc định: `α (Content) = 0.40`, `β 
 >
 > Hãy nhìn sang Dashboard tab **AI Insights**.
 >
-> Badge nguồn gốc ở đây KHÔNG CÒN là `[content]` (màu xanh) hay `[apriori]` (màu cam) nữa, mà là **`[two_tower_onnx]`** màu Tím độc bản!
+> Badge nguồn gốc ở đây KHÔNG CÒN là `[content]` (màu xanh) hay `[apriori]` (màu cam) nữa, mà là **`[hybrid_ai]`** màu Tím độc bản!
 >
 > Điều này chứng tỏ toàn bộ ứng viên đã được xếp hạng trực tiếp bởi **Mạng nơ-ron Hai Tháp (Two-Tower ONNX)** qua Fast Path với thời gian suy luận dưới 1 mili-giây.
 >
 > **Tại sao kết quả gợi ý lại tương đồng?**
 > Bởi vì mạng nơ-ron Two-Tower đã **học thành công** đúng những mẫu hành vi (patterns) mà 4 thuật toán truyền thống phát hiện bằng thủ công — nhưng với tốc độ nhanh hơn 300 lần, và quan trọng nhất: mô hình AI có khả năng **tự tổng quát hóa (Generalization)** cho các hành vi mua sắm mới mà rule-based không thể bao quát hết."*
 
-**✅ Checkpoint:** Badge `[two_tower_onnx]` (purple) hiển thị trên Dashboard → Chứng minh AI Fast Path hoạt động thành công! (5/5 hoàn tất).
+**✅ Checkpoint:** Badge `[hybrid_ai]` (purple) hiển thị trên Dashboard → Chứng minh AI Fast Path hoạt động thành công! (5/5 hoàn tất).
 
 ---
 
@@ -234,7 +234,7 @@ Hệ thống sử dụng trọng số mặc định: `α (Content) = 0.40`, `β 
 >
 > 1. **Tầng 1 (AI Fast Path):** Mạng nơ-ron Wide & Deep Two-Tower (ONNX) dự đoán cực nhanh (< 1ms), bảo tồn tri thức Apriori qua Wide Layer và tự động hóa trích xuất đặc trưng.
 > 2. **Tầng 2 (Graceful Fallback):** Bộ 4 thuật toán cũ (RAG, Apriori, CF, Session) đóng vai trò lưới an toàn Hộp Trắng, sẵn sàng tiếp quản tự động khi AI Service gặp sự cố mà người dùng không nhận ra.
-> 3. **Vòng lặp tự học (Adaptive Weight Learning):** Mọi tương tác `[two_tower_onnx]`, `[content]`, `[cf]`, `[apriori]`, `[session]` đều được ghi nhận vào `recommendation_feedback` để hàng đêm tự động cập nhật trọng số.
+> 3. **Vòng lặp tự học (Adaptive Weight Learning):** Mọi tương tác `[hybrid_ai]`, `[content]`, `[cf]`, `[apriori]`, `[session]` đều được ghi nhận vào `recommendation_feedback` để hàng đêm tự động cập nhật trọng số.
 >
 > Đây không đơn thuần là một chatbot gợi ý, mà là một **Hệ Thống Phòng Thủ Nhiều Lớp Cấp Production (Production-grade Multi-layer Defense System)**."*
 
@@ -245,7 +245,7 @@ Hệ thống sử dụng trọng số mặc định: `α (Content) = 0.40`, `β 
 | # | Câu hỏi từ Hội đồng | Trả lời thuyết phục |
 |---|---|---|
 | 1 | **Tại sao NDCG@10 = 1.0000 tuyệt đối? Liệu có Overfitting?** | NDCG = 1.0 là kết quả trên tập dati Synthetic Data có nhãn persona rõ ràng nhằm **minh chứng tính hội tụ** của thuật toán Hai Tháp. Trên dữ liệu thực tế có nhiễu, NDCG kỳ vọng sẽ đạt ~0.75-0.85 — đây là đặc tính chung khi chuyển từ Lab sang Production. |
-| 2 | **Two-Tower là Black-box — làm sao Admin kiểm tra được tại sao AI gợi ý SP đó?** | Thứ nhất, Dashboard track nguồn `[two_tower_onnx]` giúp nhận diện chính xác luồng chạy. Thứ hai, Wide Layer trong mô hình chính là cầu nối Hộp Trắng (Apriori Lift) được đưa trực tiếp vào mạng nơ-ron. Thứ ba, nếu cần giải thích 100%, Admin có thể ngắt AI để hệ thống lùi về White-box Fallback với 4 điểm score α/β/γ/δ rõ ràng. |
+| 2 | **Two-Tower là Black-box — làm sao Admin kiểm tra được tại sao AI gợi ý SP đó?** | Thứ nhất, Dashboard track nguồn `[hybrid_ai]` giúp nhận diện chính xác luồng chạy. Thứ hai, Wide Layer trong mô hình chính là cầu nối Hộp Trắng (Apriori Lift) được đưa trực tiếp vào mạng nơ-ron. Thứ ba, nếu cần giải thích 100%, Admin có thể ngắt AI để hệ thống lùi về White-box Fallback với 4 điểm score α/β/γ/δ rõ ràng. |
 | 3 | **Tại sao không dùng GPU để phục vụ ONNX model?** | Với 1,380 SKU, toàn bộ feature cache chỉ chiếm 4.2 MB RAM. ONNX CPU Runtime đạt tốc độ **0.125ms / sample** — nhanh hơn cả RTT mạng HTTP. Dùng GPU cho quy mô này là không cần thiết và lãng phí chi phí hạ tầng (Overkill). |
 | 4 | **User mới chưa có lịch sử (Cold-start) thì Two-Tower xử lý thế nào?** | Item Tower sử dụng SBERT Embedding (frozen 768d) mã hóa thông tin ngữ nghĩa sản phẩm, kết hợp RAG Semantic Search. Nhờ đó, cold-start product vẫn được gợi ý chính xác dựa trên điểm tương đồng vector mà không cần lịch sử mua hàng. |
 | 5 | **Session Context có nhớ thông tin sang phiên chat khác không?** | Không. Session Context là Short-term Memory lưu in-memory trong thời gian sống của phiên chat. Thói quen dài hạn (Long-term preference) được đảm nhiệm bởi User Tower qua lịch sử mua hàng `user_product_interaction`. |

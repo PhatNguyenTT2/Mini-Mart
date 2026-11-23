@@ -69,7 +69,7 @@ INSERT INTO product (id, category_id, name, unit_price) VALUES
 3. **Kết quả kỳ vọng trên giao diện**:
    - Chatbot trả về danh sách các sản phẩm Bánh quy (Danisa, Gouté, Oreo, Bánh xốp...)
    - Trên **AI Dashboard -> Live Feedback Stream**:
-     - Thấy các dòng gán nhãn Badge: **`two_tower_onnx`** (Màu tím).
+     - Thấy các dòng gán nhãn Badge: **`hybrid_ai`** (Màu tím).
      - Dòng **`AI Score`** (VD: `0.0808`) chứng minh Mô hình Neural Network ONNX trực tiếp chấm điểm sự tương đồng giữa từ khóa RAG và vector biểu diễn sản phẩm.
 
 4. **Tại sao kết quả này chứng minh RAG & Deep Learning hoạt động đúng?**:
