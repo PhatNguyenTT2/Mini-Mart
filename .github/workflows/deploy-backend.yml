@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'backend/**'
+      - 'ai-service/**'
       - '.github/workflows/deploy-backend.yml'
 
 jobs:
@@ -17,7 +18,7 @@ jobs:
 
     strategy:
       matrix:
-        service: [gateway, auth, catalog, order, settings, supplier, inventory, payment, chatbot]
+        service: [gateway, auth, catalog, order, settings, supplier, inventory, payment, chatbot, ai-service]
 
     steps:
       - name: Checkout repository
@@ -30,7 +31,10 @@ jobs:
       - name: Set build context path
         id: set-context
         run: |
-          if [ "${{ matrix.service }}" == "gateway" ]; then
+          if [ "${{ matrix.service }}" == "ai-service" ]; then
+            echo "context=./ai-service" >> $GITHUB_OUTPUT
+            echo "dockerfile=./ai-service/Dockerfile" >> $GITHUB_OUTPUT
+          elif [ "${{ matrix.service }}" == "gateway" ]; then
             echo "context=./backend/gateway" >> $GITHUB_OUTPUT
             echo "dockerfile=./backend/gateway/Dockerfile" >> $GITHUB_OUTPUT
           else

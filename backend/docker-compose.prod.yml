@@ -103,21 +103,20 @@ services:
       - DATABASE_URL=${CHATBOT_DATABASE_URL:-$DATABASE_URL}
       - AI_SERVICE_URL=http://ai-service:8000
 
-  # Opt-in (`--profile ai`) until ai-service v2 ships serving; chatbot falls back without it
+  # AI ranking service (Hybrid two-tower + rules); chatbot falls back without it
   ai-service:
-    profiles: ["ai"]
     <<: *common-config
     image: ghcr.io/phatnguyentt2/mini-mart/ai-service:latest
     container_name: minimart-ai-service
     mem_limit: 1g
     environment:
-      - AI_ENV=production
       - AI_PORT=8000
       - AI_MODEL_BUNDLE_PATH=/models/current
+      - ORDER_DATABASE_URL=${ORDER_DATABASE_URL:-$DATABASE_URL}
     volumes:
       - ${AI_MODEL_BUNDLE_PATH:-./.ai-model-bundle}:/models/current:ro
     healthcheck:
-      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" ]
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready')" ]
       interval: 30s
       timeout: 5s
       start_period: 15s
