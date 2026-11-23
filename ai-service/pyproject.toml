@@ -17,10 +17,20 @@ dev = [
   "pytest-cov>=6,<7",
   "ruff>=0.8,<1",
   "mypy>=1.13,<2",
+  "httpx>=0.27,<1",
 ]
 train = [
   "torch==2.2.2",
 ]
+serve = [
+  "fastapi>=0.110,<1",
+  "uvicorn>=0.29,<1",
+  "psycopg[binary]>=3.1,<4",
+  "prometheus-client>=0.20,<1",
+]
+
+[project.scripts]
+ai-serve = "hybrid_recsys.serving.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -32,6 +42,7 @@ markers = [
   "unit: deterministic unit tests",
   "integration: tests crossing more than one module",
   "runtime: requires an admitted runtime or external artifact",
+  "serving: HTTP serving path (needs the serve extra)",
 ]
 
 [tool.ruff]

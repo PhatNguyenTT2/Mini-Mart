@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+from hybrid_recsys.serving.history import (
+    OrderHistoryProvider,
+    PostgresSource,
+    connection_kwargs,
+)
+
+
+class FakeSource:
+    def __init__(self, value: tuple[int, ...] | None) -> None:
+        self.value, self.calls = value, 0
+
+    def fetch(self, store_id: int, user_id: int) -> tuple[int, ...] | None:
+        self.calls += 1
+        return self.value
+
+
+def test_db_result_is_cached_until_ttl() -> None:
+    now = [0.0]
+    source = FakeSource((1, 2))
+    provider = OrderHistoryProvider(source, lambda _: (9,), ttl_seconds=10, clock=lambda: now[0])
+    assert provider.get(1, 5).source == "order_db"
+    assert provider.get(1, 5).source == "order_db_cache"
+    now[0] = 11.0
+    assert provider.get(1, 5).source == "order_db"
+    assert source.calls == 2
+
+
+def test_db_failure_falls_back_to_bundle() -> None:
+    history = OrderHistoryProvider(FakeSource(None), lambda _: (9,)).get(1, 5)
+    assert history.source == "bundle"
+    assert history.product_ids == (9,)
+
+
+def test_no_db_and_unknown_user_gives_empty_history() -> None:
+    provider = OrderHistoryProvider(None, lambda _: None)
+    assert provider.get(1, 5).source == "none"
+    assert provider.get(1, None).source == "none"
+
+
+def test_remote_hosts_require_verified_tls() -> None:
+    remote = connection_kwargs("postgresql://u:p@db.example.com:5432/x", 100)
+    assert remote["sslmode"] == "verify-full"
+    assert "statement_timeout=100" in remote["options"]
+    assert "default_transaction_read_only=on" in remote["options"]
+    assert "sslmode" not in connection_kwargs("postgresql://u:p@localhost/x", 100)
+    assert "sslmode" not in connection_kwargs("postgresql://u:p@h/x?sslmode=require", 100)
+
+
+def test_unreachable_database_never_blocks_a_request() -> None:
+    source = PostgresSource("postgresql://u:p@127.0.0.1:1/x", retry_seconds=60)
+    assert source.fetch(1, 5) is None
