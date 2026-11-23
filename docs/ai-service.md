@@ -1,43 +1,55 @@
 # AI Service ↔ Chatbot integration
 
 `ai-service/` holds the recommendation core `hybrid_recsys`: a decoupled Hybrid of a two-tower
-Deep branch and association rules (see [`ai-service/README.md`](../ai-service/README.md)).
+Deep branch and association rules (see [`ai-service/README.md`](../ai-service/README.md)), and the
+HTTP service the chatbot calls.
 
-## Status (2026-11-15)
+## Status
 
 | Item | State |
 |------|-------|
-| Model and evaluation core | ✅ in `ai-service/`, 60 unit tests and lint in CI (job `ai-service`) |
-| HTTP serving (`/recommend`, `/health`) | ❌ not built yet |
-| Model bundle (trained on Mini-Mart data, export + verify) | ❌ not built yet |
-| Docker image / deploy | ❌ `ai-service` is opt-in (`profiles: ["ai"]`) in both compose files and absent from `deploy-backend.yml` |
-| Chatbot | ✅ runs on its built-in fallback (content, CF, Apriori, personalization) |
+| Model and evaluation core | ✅ unit tests + lint in CI (job `ai-service`) |
+| HTTP serving (`/recommend`, `/health*`, `/metrics`) | ✅ `hybrid_recsys.serving`, numpy runtime, no torch |
+| Bundle export + verify | ✅ `tools/export_bundle.py`, SHA-256 manifest checked at load |
+| Docker image | ✅ `ai-service/Dockerfile`, Docker smoke test in CI, in the `deploy-backend.yml` matrix |
+| Compose | ✅ always started; chatbot does **not** `depends_on` it |
+| Bundle trained on Mini-Mart data | ⏳ waiting on the paper pipeline's `deep-s42` checkpoint (see `ai-service/tools/train_bundle.md`) |
 
-The chatbot no longer `depends_on` the AI service. `docker compose up` starts every other service
-without `AI_MODEL_BUNDLE_PATH`.
+Without a bundle, the service answers `503` on `/health/ready` and `/recommend`. The chatbot then
+uses its built-in fallback (content, CF, Apriori, personalization).
 
-## Contract to keep (already implemented on the chatbot side)
+## Contract (`backend/services/chatbot/src/services/ai.client.js`)
 
-`backend/services/chatbot/src/services/ai.client.js` calls `POST {AI_SERVICE_URL}/recommend` and
-`GET /health`. It applies a 300 ms SLA and a circuit breaker, and treats `null` as "use fallback".
+`POST {AI_SERVICE_URL}/recommend` with a 300 ms SLA and a circuit breaker. `null` means "use fallback".
 
-- **Request:** `{store_id, user_id?, persona_cluster? (0-7), candidate_product_ids[1..256], context_product_id?}`
-- **Response:** `{rankings[{product_id, ai_score, rank}], inference_ms, model_version, bundle_id}`. It must contain every candidate exactly once.
+- **Request:** `{store_id, user_id?, persona_cluster? (0-7, accepted but unused), candidate_product_ids[1..256], context_product_id?}`
+- **Response:** `{rankings[{product_id, ai_score, rank}], inference_ms, model_version, bundle_id, history_source, fallback_items}`.
+  Every candidate appears exactly once.
 
-## Roadmap: making the AI service live
-1. **Serving.** Add `serving/` (FastAPI) with `GET /health/live`, `/health/ready`, `/health`, `/metrics`
-   and `POST /recommend`, using exactly the contract above. `ai.client.js` needs no change.
-2. **Input mapping.**
-   - `user_id` → the user tower; purchase history comes from the order DB.
-   - `context_product_id` → the rule antecedent (`data/pair_rules.py`).
-   - `persona_cluster` → cold-start for users with no history.
-   - Score only `candidate_product_ids`.
-3. **Bundle.**
-   - Train the Hybrid model on Mini-Mart data. The data preparation and training pipeline lives on the `paper` branch.
-   - Export the tower weights (or ONNX, so the serving image stays torch-free) and the rule table, with a SHA-256 `manifest.json` verified at load time.
-4. **Deploy.**
-   - CPU read-only Dockerfile.
-   - Remove the `ai` profile from compose.
-   - Add `ai-service` to `deploy-backend.yml`.
-   - CI smoke test: `/health/ready` returns 503 without a bundle and 200 with one.
-5. **Done when** staging chatbot logs no longer show `using Fallback`.
+## Scoring
+
+1. History: distinct products from delivered and paid orders (`sale_order` + `sale_order_detail`) of
+   this customer in this store. Source is `ORDER_DATABASE_URL` (read-only session, 100 ms statement
+   timeout, TLS `verify-full` off localhost, 5-minute TTL cache). If the DB is unavailable or not
+   configured, the TRAIN+VAL history stored in the bundle is used instead.
+2. `u = normalize(tower([user_emb ; mean(item_vectors[history])]))`. An unknown user gets the mean user embedding.
+3. `deep = item_vectors[candidates] @ u`. `rule` = summed pair-rule confidence from the history plus `context_product_id`.
+4. `score = z(deep) + λ·z(rule)` over the in-catalog candidates. Ties are broken by ascending id.
+   Candidates outside the catalog rank last and are listed in `fallback_items`. They are never dropped.
+5. For a store other than the bundle's, no user embedding or bundle history is used.
+
+## Running
+
+```bash
+# bundle at backend/.ai-model-bundle (git-ignored) or AI_MODEL_BUNDLE_PATH
+docker compose up -d ai-service
+curl localhost:8000/health/ready
+```
+
+Locally, without Docker: `pip install -e "ai-service[serve]"`, then
+`AI_MODEL_BUNDLE_PATH=<dir> ai-serve`.
+
+Metrics: `ai_inference_seconds` (latency histogram), `ai_history_source_total{source}`,
+`ai_fallback_items_total`, `ai_recommend_requests_total{status}`, `ai_model_ready`.
+
+The chatbot labels AI-ranked results with source `hybrid_ai`. Older feedback rows still use `two_tower_onnx`.
