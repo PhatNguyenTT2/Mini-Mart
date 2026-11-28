@@ -43,7 +43,7 @@ Hệ thống sử dụng trọng số mặc định: `α (Content) = 0.40`, `β 
 | Bánh quy bơ Danisa | 0.8310 | 0.0000 | ×1.00 | 0.40 × 0.8310 = **0.3324** (normalized ~0.5983) |
 | Kẹo mút Chupa Chups | 0.8004 | 0.0000 | ×1.00 | 0.40 × 0.8004 = **0.3202** (normalized ~0.5763) |
 
-> **⚡ Ghi chú V2:** Trong chế độ AI Fast Path, Content RAG Score được thay thế bằng Dot Product giữa User Embedding (User Tower) và Item Embedding (Item Tower 64d), tự động nội suy điểm tương đồng ngữ nghĩa mà không cần qua bảng trọng số tĩnh.
+> **⚡ Ghi chú AI Fast Path:** Khi AI bật, RAG vẫn tìm ứng viên như trên, nhưng thứ tự cuối do AI Hybrid xếp: tích vô hướng giữa vector khách (user tower, 128 chiều) và vector sản phẩm (item tower dùng embedding văn bản MiniLM 384 chiều + danh mục), cộng điểm luật kết hợp. Bảng trọng số tĩnh chỉ dùng ở chế độ Fallback.
 
 **Live Feedback (Dashboard):**
 
@@ -98,7 +98,7 @@ Hệ thống sử dụng trọng số mặc định: `α (Content) = 0.40`, `β 
 | 3 | Khô gà lá chanh G kitchen hũ 200g | 85.000đ | `apriori` | 0.1554 |
 | 4 | Thùng 24 lon bia Tiger Bạc (Tiger Crystal) 330ml | 395.000đ | `content` | 0.5502 |
 
-> **⚡ Ghi chú V2:** Trong mô hình Wide & Deep Two-Tower, điểm Lift của Apriori được nuôi thẳng vào **Wide Layer**, giúp mô hình học sâu không bị "quên" quy luật mua kèm kinh điển này khi chuyển sang kiến trúc Neural Network.
+> **⚡ Ghi chú AI Fast Path:** Mô hình Hybrid giữ quy luật mua kèm bằng **nhánh luật kết hợp riêng** (confidence của cặp A → B), cộng với nhánh Deep theo `z(deep) + λ·z(rule)`, λ = 0,5. Sản phẩm khách vừa nhắc tới được gửi sang AI làm ngữ cảnh.
 
 **Thuyết minh:**
 
@@ -133,7 +133,7 @@ Hệ thống sử dụng trọng số mặc định: `α (Content) = 0.40`, `β 
 | 4 | Gia vị nêm sẵn lẩu Thái Barona 80g | `cf` | 0.3422 |
 | 5 | Cá viên chiên xâu tôm viên Vissan 500g | `cf` | 0.3453 |
 
-> **⚡ Ghi chú V2:** Trong Two-Tower, các đặc trưng ẩn (latent features) của Collaborative Filtering được tự động trích xuất từ User Tower MLP (User_ID + Persona Cluster → 64d vector) thay vì phải tính toán ma trận Cosine thủ công.
+> **⚡ Ghi chú AI Fast Path:** Trong Hybrid, sở thích dài hạn được học bởi user tower từ `[user embedding ; trung bình vector sản phẩm đã mua]`, với lịch sử mua đọc trực tiếp từ order DB, thay vì tính ma trận Cosine thủ công.
 
 **Thuyết minh:**
 
@@ -175,52 +175,35 @@ Hệ thống sử dụng trọng số mặc định: `α (Content) = 0.40`, `β 
 
 ---
 
-### ACT 5 · Two-Tower AI trên Dashboard (Nút Thắt Cao Trào — Showstopper) 🚀
+### ACT 5 · AI Hybrid trên Dashboard (Nút Thắt Cao Trào — Showstopper) 🚀
 
-> **Mục đích:** Chứng minh mạng nơ-ron Học Sâu Wide & Deep Two-Tower (ONNX) đang trực tiếp phục vụ gợi ý trong môi trường Production — biến "Hộp Đen" (Black-box) thành trực quan trên Dashboard.
+> **Mục đích:** Chứng minh mô hình AI Hybrid (Two-Tower + luật kết hợp) đang trực tiếp xếp hạng gợi ý, và biến "Hộp Đen" thành trực quan trên Dashboard.
 >
-> **Điểm nhấn:** Huy hiệu màu Tím (**`[hybrid_ai]`**) nổi bật trên Dashboard minh chứng luồng dữ liệu đang chạy qua động cơ AI Fast Path với latency < 1ms.
+> **Điểm nhấn:** Huy hiệu màu Tím (**`[hybrid_ai]`**) trên Dashboard cho thấy gợi ý đi qua AI Fast Path.
 
 **Thao tác:**
 
 | # | Hành động | Màn hình |
 |:-:|---|---|
-| 0 | Đảm bảo FastAPI AI Service đang chạy (port 8000) | Terminal |
+| 0 | Đảm bảo `ai-service` healthy và nút trạng thái hiển thị **🟢 AI Fast Path (Hybrid AI) Active** | Dashboard |
 | 1 | Bấm 🔄 Phiên chat mới | Chat trống |
 | 2 | Gõ: **"Tôi muốn mua bia Heineken"** (như ACT 2) | Chatbot |
 | 3 | Nhận kết quả gợi ý sản phẩm | Chatbot |
 | 4 | **Mở Dashboard → tab "AI Insights"** | Dashboard |
 | 5 | Chỉ vào **Live Feedback Stream**: xuất hiện badge màu tím **`[hybrid_ai]`** | Dashboard |
-| 6 | Chỉ vào **Source Performance Chart**: cột **Two-Tower AI** màu tím xuất hiện | Dashboard |
+| 6 | Chỉ vào **Source Performance Chart**: cột **Hybrid AI** màu tím xuất hiện | Dashboard |
 
-**Hình ảnh hiển thị thực tế trên Dashboard:**
-
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│ LIVE FEEDBACK STREAM                                        ● Live     │
-├────────────────────────────────────────────────────────────────────────┤
-│ User #51  •  Just now                        [hybrid_ai] (Purple) │
-│ 👁️ Recommended: Bia Heineken Silver lon 330ml                          │
-│ AI Score: 0.8912                                                       │
-├────────────────────────────────────────────────────────────────────────┤
-│ User #51  •  Just now                        [hybrid_ai] (Purple) │
-│ 👁️ Recommended: Khô gà lá chanh G kitchen                             │
-│ AI Score: 0.7645                                                       │
-└────────────────────────────────────────────────────────────────────────┘
-```
+> Lưu ý: `AI Score` ở chế độ này là z-score (có thể âm), chỉ thứ tự là có ý nghĩa. Sản phẩm do Apriori bổ sung vẫn mang badge `[apriori]` nhưng đã được AI chấm điểm.
 
 **Thuyết minh (Thủ pháp "Tự đặt câu hỏi"):**
 
-> *"Kính thưa Hội đồng, hãy quan sát kết quả gợi ý ở Chatbot: các sản phẩm Bia Heineken và Khô gà trông có vẻ giống như ACT 2. Vậy câu hỏi đặt ra là: **Hệ thống có đang lừa chúng ta bằng cách gọi lại code cũ hay không?**
+> *"Kính thưa Hội đồng, kết quả ở Chatbot trông giống ACT 2. Vậy **hệ thống có đang gọi lại code cũ hay không?**
 >
-> Hãy nhìn sang Dashboard tab **AI Insights**.
+> Hãy nhìn sang Dashboard tab **AI Insights**: badge nguồn gốc giờ là **`[hybrid_ai]`** màu Tím.
 >
-> Badge nguồn gốc ở đây KHÔNG CÒN là `[content]` (màu xanh) hay `[apriori]` (màu cam) nữa, mà là **`[hybrid_ai]`** màu Tím độc bản!
+> Toàn bộ ứng viên đã được xếp hạng bởi mô hình **Hybrid**: nhánh Two-Tower đọc lịch sử mua thật của khách từ order DB, nhánh luật kết hợp cộng điểm mua kèm theo sản phẩm vừa nhắc tới, hai nhánh được chuẩn hóa z-score rồi cộng với λ = 0,5. Thời gian chấm điểm chỉ vài mili-giây trên CPU.
 >
-> Điều này chứng tỏ toàn bộ ứng viên đã được xếp hạng trực tiếp bởi **Mạng nơ-ron Hai Tháp (Two-Tower ONNX)** qua Fast Path với thời gian suy luận dưới 1 mili-giây.
->
-> **Tại sao kết quả gợi ý lại tương đồng?**
-> Bởi vì mạng nơ-ron Two-Tower đã **học thành công** đúng những mẫu hành vi (patterns) mà 4 thuật toán truyền thống phát hiện bằng thủ công — nhưng với tốc độ nhanh hơn 300 lần, và quan trọng nhất: mô hình AI có khả năng **tự tổng quát hóa (Generalization)** cho các hành vi mua sắm mới mà rule-based không thể bao quát hết."*
+> **Tại sao kết quả tương đồng?** Vì quy luật mua kèm mà Apriori phát hiện vẫn được giữ trong nhánh luật, còn nhánh Deep bổ sung cá nhân hóa: cùng câu hỏi, hai khách có lịch sử khác nhau sẽ nhận thứ tự khác nhau."*
 
 **✅ Checkpoint:** Badge `[hybrid_ai]` (purple) hiển thị trên Dashboard → Chứng minh AI Fast Path hoạt động thành công! (5/5 hoàn tất).
 
@@ -232,7 +215,7 @@ Hệ thống sử dụng trọng số mặc định: `α (Content) = 0.40`, `β 
 >
 > Qua 5 phần trình diễn vừa rồi, POSMART đã chứng minh được sự tiến hóa từ một bộ thuật toán Hộp Trắng thủ công thành một **Kiến Trúc Hai Tầng (Two-Tier Architecture)** hoàn chỉnh:
 >
-> 1. **Tầng 1 (AI Fast Path):** Mạng nơ-ron Wide & Deep Two-Tower (ONNX) dự đoán cực nhanh (< 1ms), bảo tồn tri thức Apriori qua Wide Layer và tự động hóa trích xuất đặc trưng.
+> 1. **Tầng 1 (AI Fast Path):** Mô hình Hybrid gồm Two-Tower và luật kết hợp, hợp nhất bằng z-score với λ chọn trên validation, chấm điểm vài mili-giây trên CPU, dùng lịch sử mua thật từ order DB.
 > 2. **Tầng 2 (Graceful Fallback):** Bộ 4 thuật toán cũ (RAG, Apriori, CF, Session) đóng vai trò lưới an toàn Hộp Trắng, sẵn sàng tiếp quản tự động khi AI Service gặp sự cố mà người dùng không nhận ra.
 > 3. **Vòng lặp tự học (Adaptive Weight Learning):** Mọi tương tác `[hybrid_ai]`, `[content]`, `[cf]`, `[apriori]`, `[session]` đều được ghi nhận vào `recommendation_feedback` để hàng đêm tự động cập nhật trọng số.
 >
@@ -244,11 +227,11 @@ Hệ thống sử dụng trọng số mặc định: `α (Content) = 0.40`, `β 
 
 | # | Câu hỏi từ Hội đồng | Trả lời thuyết phục |
 |---|---|---|
-| 1 | **Tại sao NDCG@10 = 1.0000 tuyệt đối? Liệu có Overfitting?** | NDCG = 1.0 là kết quả trên tập dati Synthetic Data có nhãn persona rõ ràng nhằm **minh chứng tính hội tụ** của thuật toán Hai Tháp. Trên dữ liệu thực tế có nhiễu, NDCG kỳ vọng sẽ đạt ~0.75-0.85 — đây là đặc tính chung khi chuyển từ Lab sang Production. |
-| 2 | **Two-Tower là Black-box — làm sao Admin kiểm tra được tại sao AI gợi ý SP đó?** | Thứ nhất, Dashboard track nguồn `[hybrid_ai]` giúp nhận diện chính xác luồng chạy. Thứ hai, Wide Layer trong mô hình chính là cầu nối Hộp Trắng (Apriori Lift) được đưa trực tiếp vào mạng nơ-ron. Thứ ba, nếu cần giải thích 100%, Admin có thể ngắt AI để hệ thống lùi về White-box Fallback với 4 điểm score α/β/γ/δ rõ ràng. |
-| 3 | **Tại sao không dùng GPU để phục vụ ONNX model?** | Với 1,380 SKU, toàn bộ feature cache chỉ chiếm 4.2 MB RAM. ONNX CPU Runtime đạt tốc độ **0.125ms / sample** — nhanh hơn cả RTT mạng HTTP. Dùng GPU cho quy mô này là không cần thiết và lãng phí chi phí hạ tầng (Overkill). |
-| 4 | **User mới chưa có lịch sử (Cold-start) thì Two-Tower xử lý thế nào?** | Item Tower sử dụng SBERT Embedding (frozen 768d) mã hóa thông tin ngữ nghĩa sản phẩm, kết hợp RAG Semantic Search. Nhờ đó, cold-start product vẫn được gợi ý chính xác dựa trên điểm tương đồng vector mà không cần lịch sử mua hàng. |
+| 1 | **Mô hình đạt kết quả bao nhiêu? Có overfitting không?** | Trên tập validation (4.984 khách, 4.950 sản phẩm), Hybrid đạt NDCG@10 = 0,0654, HR@10 = 0,2064, GAUC = 0,8337, cao hơn Deep-only, Rule-only, BPR-MF, LightGCN, Wide&Deep. λ và epoch được chọn trên validation, tập TEST niêm phong tới khi chốt cấu hình nên không bị rò rỉ. |
+| 2 | **AI là Black-box — làm sao Admin kiểm tra được tại sao AI gợi ý SP đó?** | Thứ nhất, Dashboard track nguồn `[hybrid_ai]`. Thứ hai, nhánh luật kết hợp tách riêng nên có thể chỉ ra cặp mua kèm và confidence. Thứ ba, Admin có thể tắt AI để hệ thống lùi về Fallback với 4 điểm α/β/γ/δ rõ ràng. |
+| 3 | **Tại sao không dùng GPU/ONNX để phục vụ model?** | Vector sản phẩm được tính sẵn khi xuất bundle; lúc phục vụ chỉ chạy một user tower nhỏ và nhân ma trận trên vài chục ứng viên. Numpy trên CPU mất vài mili-giây, image không cần PyTorch. |
+| 4 | **User mới chưa có lịch sử (Cold-start) thì xử lý thế nào?** | Khách mới dùng embedding trung bình của mọi khách, kết hợp RAG tìm ứng viên đúng ngữ nghĩa. Sản phẩm ít lịch sử vẫn có vector nhờ embedding văn bản và danh mục; sản phẩm ngoài catalog của mô hình không bị loại mà được xếp cuối. |
 | 5 | **Session Context có nhớ thông tin sang phiên chat khác không?** | Không. Session Context là Short-term Memory lưu in-memory trong thời gian sống của phiên chat. Thói quen dài hạn (Long-term preference) được đảm nhiệm bởi User Tower qua lịch sử mua hàng `user_product_interaction`. |
 | 6 | **Apriori có nguy cơ gợi ý sai danh mục không?** | Không. Hệ thống chỉ chấp nhận luật kết hợp khi Lift > 1.0 (xác suất mua kèm cao hơn ngẫu nhiên) và sản phẩm gợi ý phải còn tồn kho (Stock > 0). |
-| 7 | **Latency toàn hệ thống là bao nhiêu?** | Với AI Fast Path: ~20-30ms (bao gồm 0.125ms ONNX + network RTT). Khi Fallback: ~150-250ms (RAG vector search + PostgreSQL query). |
+| 7 | **Latency toàn hệ thống là bao nhiêu?** | AI: chấm điểm vài mili-giây, request HTTP p95 khoảng 7 ms (đo local); lần đầu đọc lịch sử từ DB khoảng 40 ms, sau đó cache 5 phút. Chatbot chờ AI tối đa 300 ms rồi tự Fallback. |
 | 8 | **Khi đổi tên Danh mục (Category), Session Context có bị ảnh hưởng?** | Dữ liệu Session WarmUp được nạp in-memory khi khởi động backend. Nếu Admin đổi tên danh mục trong DB, chỉ cần gọi endpoint `/chatbot/admin/force-learn` hoặc restart service để làm mới warmUp cache trong $O(1)$. |

@@ -299,7 +299,7 @@ export const AIDashboardTab = () => {
             <button
               onClick={handleToggleAi}
               disabled={toggleLoading}
-              title="Click to toggle between AI Fast Path (ONNX) and Fallback Mode for demo"
+              title="Click to toggle between AI Fast Path (Hybrid AI) and Fallback Mode for demo"
               className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border shadow-sm transition-all cursor-pointer ${aiStatus?.enabled
                 ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
                 : 'bg-amber-50 text-amber-700 border-amber-300 hover:bg-amber-100'
@@ -311,7 +311,7 @@ export const AIDashboardTab = () => {
                 {toggleLoading
                   ? 'Toggling...'
                   : aiStatus?.enabled
-                    ? '🟢 AI Fast Path (ONNX) Active'
+                    ? '🟢 AI Fast Path (Hybrid AI) Active'
                     : '🟡 Fallback Ensemble Mode Active'}
               </span>
             </button>
