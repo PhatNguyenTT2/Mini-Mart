@@ -1,0 +1,46 @@
+# Local data services for the dev server / demo (replaces Supabase, Redis Cloud, CloudAMQP).
+#   docker compose -f docker-compose.local.yml -p minimart-data up -d      # data services
+#   docker compose --env-file .env.local up -d                            # app services
+# App containers reach these through host.docker.internal (5432, 6379, 5672).
+# Fill the databases with scripts/sync-prod-to-local.sh (only reads production).
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=minimart
+      - POSTGRES_PASSWORD=${LOCAL_PG_PASSWORD:-minimart}
+      - POSTGRES_DB=postgres
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - minimart_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U minimart"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    restart: unless-stopped
+    environment:
+      - RABBITMQ_DEFAULT_USER=minimart
+      - RABBITMQ_DEFAULT_PASS=${LOCAL_MQ_PASSWORD:-minimart}
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  minimart_pgdata:
