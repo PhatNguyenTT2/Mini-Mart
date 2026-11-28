@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
 from collections import OrderedDict
@@ -60,7 +61,12 @@ class TtlCache:
 
 
 def connection_kwargs(url: str, timeout_ms: int) -> dict[str, Any]:
-    """libpq options: read-only session, statement timeout, TLS verify-full off localhost."""
+    """libpq options: read-only session, statement timeout, TLS off localhost.
+
+    With a CA file (``ORDER_DATABASE_SSLROOTCERT``, e.g. the Supabase root certificate) the
+    server certificate is verified (``verify-full``); without one the link is only encrypted
+    (``require``), because managed Postgres poolers sign with their own CA.
+    """
     parsed = urlparse(url)
     query = parse_qs(parsed.query)
     kwargs: dict[str, Any] = {
@@ -69,9 +75,12 @@ def connection_kwargs(url: str, timeout_ms: int) -> dict[str, Any]:
         "autocommit": True,
     }
     if "sslmode" not in query and (parsed.hostname or "") not in LOCAL_HOSTS:
-        kwargs["sslmode"] = "verify-full"
-        if "sslrootcert" not in query:
-            kwargs["sslrootcert"] = "system"
+        root_cert = os.environ.get("ORDER_DATABASE_SSLROOTCERT")
+        if root_cert:
+            kwargs["sslmode"], kwargs["sslrootcert"] = "verify-full", root_cert
+        else:
+            kwargs["sslmode"] = "require"
+            logger.warning("ORDER_DATABASE_SSLROOTCERT not set: TLS without certificate check")
     return kwargs
 
 

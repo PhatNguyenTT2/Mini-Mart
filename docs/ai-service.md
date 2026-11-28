@@ -30,7 +30,7 @@ uses its built-in fallback (content, CF, Apriori, personalization).
 
 1. History: distinct products from delivered and paid orders (`sale_order` + `sale_order_detail`) of
    this customer in this store. Source is `ORDER_DATABASE_URL` (read-only session, 100 ms statement
-   timeout, TLS `verify-full` off localhost, 5-minute TTL cache). If the DB is unavailable or not
+   timeout, TLS off localhost: `verify-full` when `ORDER_DATABASE_SSLROOTCERT` points to the CA file, e.g. the Supabase root certificate, otherwise `require`; 5-minute TTL cache). If the DB is unavailable or not
    configured, the TRAIN+VAL history stored in the bundle is used instead.
 2. `u = normalize(tower([user_emb ; mean(item_vectors[history])]))`. An unknown user gets the mean user embedding.
 3. `deep = item_vectors[candidates] @ u`. `rule` = summed pair-rule confidence from the history plus `context_product_id`.

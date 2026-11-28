@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from hybrid_recsys.serving.history import (
     OrderHistoryProvider,
     PostgresSource,
@@ -39,9 +41,13 @@ def test_no_db_and_unknown_user_gives_empty_history() -> None:
     assert provider.get(1, None).source == "none"
 
 
-def test_remote_hosts_require_verified_tls() -> None:
+def test_remote_hosts_use_tls(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("ORDER_DATABASE_SSLROOTCERT", raising=False)
+    assert connection_kwargs("postgresql://u:p@db.example.com/x", 100)["sslmode"] == "require"
+    monkeypatch.setenv("ORDER_DATABASE_SSLROOTCERT", "/certs/ca.crt")
     remote = connection_kwargs("postgresql://u:p@db.example.com:5432/x", 100)
     assert remote["sslmode"] == "verify-full"
+    assert remote["sslrootcert"] == "/certs/ca.crt"
     assert "statement_timeout=100" in remote["options"]
     assert "default_transaction_read_only=on" in remote["options"]
     assert "sslmode" not in connection_kwargs("postgresql://u:p@localhost/x", 100)
