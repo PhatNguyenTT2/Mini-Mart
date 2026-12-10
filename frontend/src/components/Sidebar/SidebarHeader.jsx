@@ -5,7 +5,7 @@ const SidebarHeader = () => {
 
   return (
     <div className="p-6 flex items-center">
-      <img src={logoUrl} alt="Nest Logo" className="h-10 w-auto" />
+      <img src={logoUrl} alt="Mini-Mart" className="h-10 w-auto" />
     </div>
   );
 };

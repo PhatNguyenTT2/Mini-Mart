@@ -17,7 +17,7 @@ export default function StoreSelection() {
       <header className="py-8">
         <div className="max-w-5xl mx-auto px-4 text-center">
           <span className="font-bold text-3xl text-gray-800 flex items-center justify-center gap-2">
-            🛒 <span className="text-emerald-600">Mart</span>
+            🛒 <span className="text-emerald-600">Mini-Mart</span>
           </span>
           <p className="text-gray-400 text-sm mt-1 tracking-wide">Online Shopping</p>
         </div>
@@ -111,7 +111,7 @@ export default function StoreSelection() {
 
       {/* Footer */}
       <footer className="py-4 text-center">
-        <p className="text-xs text-gray-300">© 2026 Mart — Online Shopping</p>
+        <p className="text-xs text-gray-300">© 2026 Mini-Mart — Online Shopping</p>
       </footer>
 
       {/* Animation keyframes */}

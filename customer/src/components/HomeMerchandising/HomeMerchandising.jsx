@@ -496,7 +496,7 @@ export default function HomeMerchandising() {
               <span>Recommended For You</span>
             </h2>
             <p className="text-sm text-gray-500 mt-1">
-              Personalized selections powered by Multi-Arm System Engine (CF, Content & Apriori)
+              Personalized picks by Mini-Mart AI (Hybrid ranker)
             </p>
           </div>
         </div>

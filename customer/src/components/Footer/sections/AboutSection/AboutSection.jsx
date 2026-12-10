@@ -9,7 +9,7 @@ export default function AboutSection() {
       <div>
         <div className="mb-4">
           <span className="font-bold text-2xl text-gray-800">
-            🛒 <span className="text-emerald-600">Mart</span>
+            🛒 <span className="text-emerald-600">Mini-Mart</span>
           </span>
         </div>
         <p className="text-gray-600 text-sm mb-5">Online Shopping Platform</p>
@@ -57,7 +57,6 @@ export default function AboutSection() {
         <div className="flex gap-3 items-center">
           <div className="bg-gray-100 rounded-lg px-4 py-2 text-gray-700 text-xs font-bold">VISA</div>
           <div className="bg-gray-100 rounded-lg px-4 py-2 text-gray-700 text-xs font-bold">MasterCard</div>
-          <div className="bg-gray-100 rounded-lg px-4 py-2 text-gray-700 text-xs font-bold">Momo</div>
         </div>
       </div>
     </div>

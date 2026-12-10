@@ -8,7 +8,7 @@ const LoginSignup = () => {
       <div className="bg-white border-b border-[#ececec] py-4 px-8">
         <div className="max-w-[1440px] mx-auto">
           <h1 className="font-['Quicksand',sans-serif] font-bold text-[24px] text-[#3bb77e]">
-            Mart Admin
+            Mini-Mart Admin
           </h1>
         </div>
       </div>
@@ -20,7 +20,7 @@ const LoginSignup = () => {
       <div className="bg-white border-t border-[#ececec] py-6 px-8 mt-auto">
         <div className="max-w-[1440px] mx-auto text-center">
           <p className="font-['Lato',sans-serif] text-[#7e7e7e] text-[14px]">
-            © 2025 Mart Admin Dashboard. All rights reserved.
+            © 2026 Mini-Mart Admin. All rights reserved.
           </p>
         </div>
       </div>

@@ -79,7 +79,7 @@ export const SearchBarSection = () => {
         {/* Logo — no store name underneath */}
         <Link to="/" className="shrink-0 no-underline group">
           <span className="font-bold text-2xl text-gray-800 flex items-center gap-1.5">
-            <Store className="w-8 h-8 text-emerald-600" /> <span className="text-emerald-600 group-hover:text-emerald-700 transition-colors">Mart</span>
+            <Store className="w-8 h-8 text-emerald-600" /> <span className="text-emerald-600 group-hover:text-emerald-700 transition-colors">Mini-Mart</span>
           </span>
         </Link>
 

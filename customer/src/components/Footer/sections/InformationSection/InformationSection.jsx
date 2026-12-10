@@ -7,7 +7,7 @@ export default function InformationSection() {
         <div className="flex flex-wrap items-center justify-between gap-6">
           {/* Copyright */}
           <p className="text-gray-400 text-sm">
-            © 2026 Mart — Online Shopping
+            © 2026 Mini-Mart — Online Shopping
             <br />
             All rights reserved
           </p>

@@ -7,7 +7,7 @@ export const LogoSection = ({ isCollapsed }) => {
     <div className="flex items-center justify-center py-2">
       <img
         src={logoUrl}
-        alt="Nest Logo"
+        alt="Mini-Mart"
         className={`transition-all duration-300 ${isCollapsed ? 'h-8 w-8 object-contain' : 'h-10 w-auto'
           }`}
       />
