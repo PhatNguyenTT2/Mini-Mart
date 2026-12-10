@@ -60,6 +60,18 @@ class AuthRepository {
     return rows[0];
   }
 
+  /** Transaction-aware POS auth create-or-replace */
+  async upsertPosAuthWithClient(client, { userId, pinHash }) {
+    const { rows } = await client.query(
+      `INSERT INTO pos_auth (user_id, pin_hash)
+       VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE SET pin_hash = $2, failed_attempts = 0, locked_until = NULL
+       RETURNING *`,
+      [userId, pinHash]
+    );
+    return rows[0];
+  }
+
   /** Transaction-aware POS auth create */
   async createPosAuthWithClient(client, { userId, pinHash }) {
     const { rows } = await client.query(

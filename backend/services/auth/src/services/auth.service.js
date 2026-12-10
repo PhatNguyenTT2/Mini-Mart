@@ -148,6 +148,12 @@ class AuthService {
     if (password.length < 6) {
       throw new ValidationError('Password must be at least 6 characters');
     }
+    if (gender) {
+      gender = gender.charAt(0).toUpperCase() + gender.slice(1).toLowerCase();
+      if (!['Male', 'Female', 'Other'].includes(gender)) {
+        throw new ValidationError('gender must be Male, Female or Other');
+      }
+    }
 
     const existingEmail = await this.userRepo.findByEmail(email);
     if (existingEmail) throw new ConflictError('Email already exists');
