@@ -14,7 +14,7 @@ export const ChatHeader = () => {
             <Bot size={18} />
           </div>
           <div>
-            <p className="font-semibold text-sm">POSMART AI</p>
+            <p className="font-semibold text-sm">Mini-Mart AI</p>
             <p className="text-[10px] text-blue-100">
               {isConnected ? 'Đang hoạt động' : 'Đang kết nối...'}
             </p>

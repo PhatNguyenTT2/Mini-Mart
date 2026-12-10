@@ -754,7 +754,7 @@ const POSHelpModal = ({ isOpen, onClose }) => {
                 <span className="px-2 py-1 bg-gray-100 border border-gray-300 rounded font-semibold text-gray-800 shadow-sm">F2</span>
               </div>
               <div className="flex justify-between items-center text-xs">
-                <span className="text-gray-600 font-medium">Open POSMART AI Chatbot panel</span>
+                <span className="text-gray-600 font-medium">Open Mini-Mart AI Chatbot panel</span>
                 <span className="px-2 py-1 bg-gray-100 border border-gray-300 rounded font-semibold text-gray-800 shadow-sm">F3</span>
               </div>
               <div className="flex justify-between items-center text-xs">

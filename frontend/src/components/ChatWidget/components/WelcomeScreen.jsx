@@ -17,7 +17,7 @@ export const WelcomeScreen = ({ onSelectPrompt }) => {
         <Bot size={28} className="text-white" />
       </div>
 
-      <h3 className="text-base font-semibold text-gray-800 mb-1">POSMART AI</h3>
+      <h3 className="text-base font-semibold text-gray-800 mb-1">Mini-Mart AI</h3>
       <p className="text-xs text-gray-400 mb-5 max-w-[220px] text-center leading-relaxed">
         Tìm sản phẩm, kiểm tra giá, tra cứu đơn hàng — chọn gợi ý hoặc gõ câu hỏi.
       </p>
