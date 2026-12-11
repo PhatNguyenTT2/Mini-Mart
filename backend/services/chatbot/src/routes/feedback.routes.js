@@ -9,6 +9,52 @@ const logger = require('../../../../shared/common/logger');
  * @param {object} hybridService - HybridRecommendationService instance
  */
 module.exports = function feedbackRoutes(hybridService) {
+    /**
+     * POST /api/chatbot/recommendations { storeId, candidateIds, limit }
+     * Ranks the caller's candidates (e.g. in-stock products) for the home page.
+     * A customer JWT personalizes the ranking; without one the ranking is cold-start.
+     */
+    router.post('/recommendations', async (req, res, next) => {
+        try {
+            const storeId = Number(req.body?.storeId);
+            const limit = Math.min(Math.max(Number(req.body?.limit) || 10, 1), 50);
+            const candidateIds = [...new Set((req.body?.candidateIds || []).map(Number))]
+                .filter(id => Number.isInteger(id) && id > 0)
+                .slice(0, 300);
+            if (!Number.isInteger(storeId) || storeId <= 0 || candidateIds.length === 0) {
+                return res.status(400).json({
+                    success: false,
+                    error: { message: 'storeId and a non-empty candidateIds array are required' }
+                });
+            }
+
+            let userId = null;
+            const authHeader = req.headers.authorization;
+            if (authHeader?.startsWith('Bearer ')) {
+                try {
+                    const jwt = require('jsonwebtoken');
+                    const decoded = jwt.verify(authHeader.slice(7), process.env.JWT_SECRET);
+                    userId = decoded.customerId || null;
+                } catch (err) {
+                    // Invalid or expired token: rank as an anonymous visitor
+                }
+            }
+
+            const ranked = await hybridService.score(
+                candidateIds.map(id => ({ product_id: id })), userId, storeId, 'retail',
+                { isGeneralRecQuery: true }
+            );
+            const items = ranked.slice(0, limit).map(r => ({
+                productId: Number(r.product_id),
+                score: Number(r.final_score),
+                source: r.topSource || 'content'
+            }));
+            res.json({ success: true, data: { items, personalized: userId !== null } });
+        } catch (err) {
+            next(err);
+        }
+    });
+
     router.post('/feedback', async (req, res, next) => {
         try {
             let { userId, productId, storeId, source, action, sessionId, sequenceOrder, score } = req.body;

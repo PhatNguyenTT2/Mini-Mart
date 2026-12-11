@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } fro
 import { ChevronRight, ChevronDown, Tag, Sparkles, Bot, ArrowRight, ShoppingBag, History, Grid } from 'lucide-react';
 import categoryService from '../../services/categoryService';
 import productService from '../../services/productService';
+import api from '../../services/api';
 import { useCart } from '../../contexts/CartContext';
 import { useStore } from '../../contexts/StoreContext';
 import { useChat } from '../../contexts/ChatContext';
@@ -20,6 +21,7 @@ const PRODUCTS_PER_PAGE = 20;
 export default function HomeMerchandising() {
   const [categoryTree, setCategoryTree] = useState([]);
   const [products, setProducts] = useState([]);
+  const [recommended, setRecommended] = useState([]);
   const [recentlyViewed, setRecentlyViewed] = useState([]);
   const [displayCount, setDisplayCount] = useState(PRODUCTS_PER_PAGE);
   const [promoDisplayCount, setPromoDisplayCount] = useState(10);
@@ -97,6 +99,33 @@ export default function HomeMerchandising() {
       console.error('Failed to load recently viewed', err);
     }
   }, [selectedStore?.id]);
+
+  // Rank in-stock products with the Hybrid AI ranker (chatbot service falls back to its ensemble)
+  useEffect(() => {
+    const inStock = products.filter(p => p.quantityOnShelf > 0 && p.unitPrice > 0);
+    if (!selectedStore?.id || inStock.length === 0) {
+      setRecommended([]);
+      return;
+    }
+    let cancelled = false;
+    const byId = new Map(inStock.map(p => [Number(p.id), p]));
+    api.post('/chatbot/recommendations', {
+      storeId: selectedStore.id,
+      candidateIds: inStock.slice(0, 300).map(p => p.id),
+      limit: 10
+    })
+      .then(res => {
+        const items = (res?.data?.data?.items || [])
+          .filter(item => byId.has(item.productId))
+          .slice(0, 5)
+          .map(item => ({ ...byId.get(item.productId), topSource: item.source }));
+        if (!cancelled) setRecommended(items);
+      })
+      .catch(() => {
+        if (!cancelled) setRecommended(inStock.slice(0, 5).map(p => ({ ...p, topSource: 'organic' })));
+      });
+    return () => { cancelled = true; };
+  }, [products, selectedStore?.id]);
 
   // Build a set of valid categoryIds for the selected root or sub
   const activeCategoryIds = useMemo(() => {
@@ -516,15 +545,12 @@ export default function HomeMerchandising() {
             </div>
           }>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-              {products
-                .filter(p => (p.discountPercentage || 0) > 0 || p.unitPrice > 0)
-                .slice(0, 5)
-                .map((product) => (
+              {recommended.map((product) => (
                   <ProductCard
                     key={product.id}
                     product={product}
                     onAddToCart={handleAddToCart}
-                    trackingSource={product.topSource || 'cf'}
+                    trackingSource={product.topSource || 'organic'}
                   />
                 ))}
             </div>

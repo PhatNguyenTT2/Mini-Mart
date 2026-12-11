@@ -114,7 +114,8 @@ export const AIDashboardTab = () => {
 
   // Connect to SSE for real-time live events without polling
   useEffect(() => {
-    const sseUrl = `${import.meta.env.VITE_API_URL || '/api'}/chatbot/stats/feedback-stream/live`;
+    const token = localStorage.getItem('adminToken') || ''
+    const sseUrl = `${import.meta.env.VITE_API_URL || '/api'}/chatbot/stats/feedback-stream/live?token=${encodeURIComponent(token)}`;
     const eventSource = new EventSource(sseUrl);
 
     eventSource.onopen = () => {

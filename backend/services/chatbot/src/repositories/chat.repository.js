@@ -6,11 +6,12 @@ class ChatRepository {
     }
 
     async createSession(userId, userType, storeId = null) {
+        const isGuest = typeof userId === 'string' && userId.startsWith('guest_');
         const result = await this.pool.query(
-            `INSERT INTO chat_session (user_id, user_type, store_id)
-             VALUES ($1, $2, $3)
+            `INSERT INTO chat_session (user_id, user_type, store_id, metadata)
+             VALUES ($1, $2, $3, $4)
              RETURNING *`,
-            [userId, userType, storeId]
+            [isGuest ? null : userId, userType, storeId, isGuest ? { guestId: userId } : {}]
         );
         return result.rows[0];
     }

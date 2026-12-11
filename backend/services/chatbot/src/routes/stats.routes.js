@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const logger = require('../../../../shared/common/logger');
+const { verifyToken, requirePermission } = require('../../../../shared/auth-middleware');
 
 /**
  * Stats/Monitoring routes — Phase 4 Observability
@@ -11,6 +12,16 @@ const logger = require('../../../../shared/common/logger');
  * @param {object} deps - { pool, hybridService, nightlyBatch }
  */
 module.exports = function statsRoutes({ pool, hybridService, nightlyBatch, weightLearner }) {
+
+    // EventSource cannot send headers, so the live stream may pass the JWT as ?token=
+    router.use('/stats/feedback-stream/live', (req, res, next) => {
+        if (!req.headers.authorization && typeof req.query.token === 'string') {
+            req.headers.authorization = `Bearer ${req.query.token}`;
+        }
+        next();
+    });
+    router.use('/stats', verifyToken, requirePermission('view_reports'));
+    router.use('/admin', verifyToken, requirePermission('manager_setting'));
 
     /**
      * GET /api/chatbot/stats/recommendations?storeId=1&days=30

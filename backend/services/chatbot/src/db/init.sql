@@ -24,6 +24,9 @@ CREATE TABLE IF NOT EXISTS chat_message (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Guest sessions have no numeric user id (the guest id is kept in metadata.guestId)
+ALTER TABLE chat_session ALTER COLUMN user_id DROP NOT NULL;
+
 CREATE INDEX IF NOT EXISTS idx_chat_session_user ON chat_session(user_id);
 CREATE INDEX IF NOT EXISTS idx_chat_session_active ON chat_session(is_active) WHERE is_active = TRUE;
 CREATE INDEX IF NOT EXISTS idx_chat_message_session ON chat_message(session_id);
@@ -378,3 +381,6 @@ CREATE INDEX IF NOT EXISTS idx_ml_event_run_ts
   ON ml_interaction_event_v1(benchmark_run_id, store_id, event_ts, event_id);
 CREATE INDEX IF NOT EXISTS idx_ml_partition_lookup
     ON ml_benchmark_item_partition_v1(benchmark_run_id, store_id, partition, product_id);
+
+-- The AI ranker source was renamed from two_tower_onnx to hybrid_ai
+UPDATE recommendation_feedback SET source = 'hybrid_ai' WHERE source = 'two_tower_onnx';

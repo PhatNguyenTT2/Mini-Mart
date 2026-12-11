@@ -74,7 +74,8 @@ function initChatSocket(io, chatService) {
                     // Try to restore existing session
                     const session = await chatService.getSession(sessionId).catch(() => null);
 
-                    const isOwner = session && String(session.user_id) === String(userId);
+                    const owner = session && (session.user_id ?? session.metadata?.guestId);
+                    const isOwner = session && String(owner) === String(userId);
 
                     if (session && session.is_active && isOwner) {
                         const messages = await chatService.getSessionMessages(sessionId);
