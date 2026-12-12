@@ -111,5 +111,28 @@ describe('InsightHandler & ChatService RBAC routing', () => {
     expect(mgrRes.intent).toBe('INSIGHT_REORDER');
     expect(mgrRes.reply).toContain('/reports/insights?tab=reorder');
     expect(mockInsights.getReorderSuggestions).toHaveBeenCalledWith(1, { limit: 5 });
+
+    // Verify WebSocket sendMessageStream shares the exact same RBAC and dispatch behavior
+    const streamChunks = [];
+    for await (const ev of chatService.sendMessageStream('sess-mgr', 'Tuần này nên nhập thêm gì?')) {
+      streamChunks.push(ev);
+    }
+    const completeEv = streamChunks.find((ev) => ev.type === 'complete');
+    expect(completeEv.intent).toBe('INSIGHT_REORDER');
+    expect(completeEv.fullText).toContain('/reports/insights?tab=reorder');
+
+    mockChatRepo.findSessionById.mockResolvedValue({
+      id: 'sess-cust-stream',
+      user_id: 601,
+      user_type: 'customer',
+      store_id: 1,
+      is_active: true,
+      metadata: {}
+    });
+    const custStream = [];
+    for await (const ev of chatService.sendMessageStream('sess-cust-stream', 'Tuần này nên nhập thêm gì?')) {
+      custStream.push(ev);
+    }
+    expect(custStream.find((ev) => ev.type === 'complete').intent).toBe('INSIGHT_UNAUTHORIZED');
   });
 });

@@ -82,6 +82,102 @@ class ChatService {
         return await this.chatRepo.endSession(sessionId);
     }
 
+    _resolveIntentWithRbac(userMessage, userType) {
+        const restrictedInsight = userType !== 'manager' ? detectRestrictedInsightIntent(userMessage) : null;
+        if (restrictedInsight) {
+            return {
+                intent: 'INSIGHT_UNAUTHORIZED',
+                confidence: 'rbac_denied',
+                matchedKeyword: restrictedInsight,
+                description: 'Từ chối truy cập phân tích quản trị',
+                writeAction: false
+            };
+        }
+        return resolveIntent(userMessage, userType);
+    }
+
+    async _dispatchIntent(session, userMessage, intentResult, context = {}) {
+        switch (intentResult.intent) {
+            case 'INSIGHT_UNAUTHORIZED':
+                return this.insightHandler.handleUnauthorized();
+            case 'INSIGHT_REORDER':
+                return await this.insightHandler.handleReorder(session);
+            case 'INSIGHT_TRENDS':
+                return await this.insightHandler.handleTrends(session);
+            case 'INSIGHT_COMBO':
+                return await this.insightHandler.handleCombos(session);
+            case 'CHECK_STOCK':
+                return await this.readHandler.handleCheckStock(session, userMessage);
+            case 'CHECK_PRICE':
+                return await this.readHandler.handleCheckPrice(session, userMessage);
+            case 'ORDER_STATUS':
+                return await this.readHandler.handleOrderStatus(session, userMessage);
+            case 'RECOMMENDATION':
+                return await this.readHandler.handleRecommendation(session, userMessage, intentResult);
+            case 'SEARCH_PRODUCT':
+                return await this.readHandler.handleSearchProduct(session, userMessage);
+            case 'HELP':
+                return this.utils.handleHelp();
+            case 'ADD_TO_CART':
+                return await this.cartHandler.handleAddToCart(session, userMessage);
+            case 'REMOVE_FROM_CART':
+                return await this.cartHandler.handleRemoveFromCart(session, userMessage);
+            case 'UPDATE_CART_ITEM':
+                return await this.cartHandler.handleUpdateCartItem(session, userMessage);
+            case 'VIEW_CART':
+                return this.cartHandler.handleViewCart(session);
+            case 'TRACK_ORDER':
+                return await this.orderHandler.handleTrackOrder(session, userMessage);
+            case 'CANCEL_ORDER':
+                return await this.orderHandler.handleCustomerCancelOrder(session, userMessage);
+            case 'CHECKOUT_GUIDE':
+                return this.cartHandler.handleCheckoutGuide(session);
+            case 'POS_ADD_ITEM':
+                return await this.posHandler.handlePosAddItem(session, userMessage);
+            case 'POS_HOLD_ORDER':
+                return await this.posHandler.handlePosHoldOrder(session, userMessage);
+            case 'POS_CHECKOUT':
+                return await this.posHandler.handlePosCheckout(session, userMessage);
+            case 'VIEW_ORDER_HISTORY':
+                return this.orderHandler.handleViewOrderHistory(session);
+            case 'CREATE_ORDER':
+                return await this.posHandler.processOrderCollection(session, userMessage, context);
+            case 'PAYMENT_CHECK':
+                return await this.posHandler.handlePaymentCheck(session, userMessage);
+            case 'REPORT_SALES':
+                return await this.reportHandler.handleSalesReport(session, userMessage);
+            case 'REPORT_TOP_PRODUCTS':
+                return await this.reportHandler.handleTopProducts(session, userMessage);
+            case 'REPORT_LOW_STOCK':
+                return await this.reportHandler.handleLowStock(session, userMessage);
+            case 'REPORT_PROFIT':
+                return await this.reportHandler.handleProfitReport(session, userMessage);
+            case 'MANAGE_CUSTOMER_SEARCH':
+                return await this.entityHandler.handleCustomerSearch(session, userMessage);
+            case 'MANAGE_CUSTOMER_UPDATE':
+                return await this.entityHandler.handleCustomerUpdate(session, userMessage);
+            case 'MANAGE_CUSTOMER_LIST':
+                return this.entityHandler.handleCustomerList(session, userMessage);
+            case 'MANAGE_SUPPLIER_LIST':
+                return this.entityHandler.handleSupplierList(session);
+            case 'MANAGE_SUPPLIER_SEARCH':
+                return await this.entityHandler.handleSupplierSearch(session, userMessage);
+            case 'MANAGE_INVENTORY_CHECK':
+                return await this.entityHandler.handleInventoryCheck(session);
+            case 'MANAGE_INVENTORY_STOCKOUT':
+                return await this.entityHandler.handleInventoryStockout(session, userMessage);
+            case 'MANAGE_INVENTORY_VIEW':
+                return this.entityHandler.handleInventoryView(session);
+            case 'LOCATE_PRODUCT':
+                return await this.entityHandler.handleLocateProduct(session, userMessage);
+            case 'MANAGE_BATCH_DISCOUNT':
+                return await this.entityHandler.handleBatchDiscount(session, userMessage);
+            case 'FREE_CHAT':
+            default:
+                return await this.utils.handleFreeChat(session.id, userMessage);
+        }
+    }
+
     async sendMessage(sessionId, userMessage, context = {}) {
         if (!userMessage || userMessage.trim().length === 0) {
             throw new ValidationError('Message cannot be empty');
@@ -147,138 +243,12 @@ class ChatService {
         }
 
         const userType = session.userType || session.user_type || 'customer';
-        const restrictedInsight = userType !== 'manager' ? detectRestrictedInsightIntent(userMessage) : null;
-        const intentResult = restrictedInsight
-            ? {
-                intent: 'INSIGHT_UNAUTHORIZED',
-                confidence: 'rbac_denied',
-                matchedKeyword: restrictedInsight,
-                description: 'Từ chối truy cập phân tích quản trị',
-                writeAction: false
-            }
-            : resolveIntent(userMessage, userType);
+        const intentResult = this._resolveIntentWithRbac(userMessage, userType);
         logger.info({ sessionId, intent: intentResult.intent, keyword: intentResult.matchedKeyword }, 'Intent resolved');
 
         await this.chatRepo.addMessage(sessionId, 'user', userMessage, intentResult.intent);
 
-        let response;
-        switch (intentResult.intent) {
-            case 'INSIGHT_UNAUTHORIZED':
-                response = this.insightHandler.handleUnauthorized();
-                break;
-            case 'INSIGHT_REORDER':
-                response = await this.insightHandler.handleReorder(session);
-                break;
-            case 'INSIGHT_TRENDS':
-                response = await this.insightHandler.handleTrends(session);
-                break;
-            case 'INSIGHT_COMBO':
-                response = await this.insightHandler.handleCombos(session);
-                break;
-            case 'CHECK_STOCK':
-                response = await this.readHandler.handleCheckStock(session, userMessage);
-                break;
-            case 'CHECK_PRICE':
-                response = await this.readHandler.handleCheckPrice(session, userMessage);
-                break;
-            case 'ORDER_STATUS':
-                response = await this.readHandler.handleOrderStatus(session, userMessage);
-                break;
-            case 'RECOMMENDATION':
-                response = await this.readHandler.handleRecommendation(session, userMessage, intentResult);
-                break;
-            case 'SEARCH_PRODUCT':
-                response = await this.readHandler.handleSearchProduct(session, userMessage);
-                break;
-            case 'HELP':
-                response = this.utils.handleHelp();
-                break;
-            case 'ADD_TO_CART':
-                response = await this.cartHandler.handleAddToCart(session, userMessage);
-                break;
-            case 'REMOVE_FROM_CART':
-                response = await this.cartHandler.handleRemoveFromCart(session, userMessage);
-                break;
-            case 'UPDATE_CART_ITEM':
-                response = await this.cartHandler.handleUpdateCartItem(session, userMessage);
-                break;
-            case 'VIEW_CART':
-                response = this.cartHandler.handleViewCart(session);
-                break;
-            case 'TRACK_ORDER':
-                response = await this.orderHandler.handleTrackOrder(session, userMessage);
-                break;
-            case 'CANCEL_ORDER':
-                response = await this.orderHandler.handleCustomerCancelOrder(session, userMessage);
-                break;
-            case 'CHECKOUT_GUIDE':
-                response = this.cartHandler.handleCheckoutGuide(session);
-                break;
-            case 'POS_ADD_ITEM':
-                response = await this.posHandler.handlePosAddItem(session, userMessage);
-                break;
-            case 'POS_HOLD_ORDER':
-                response = await this.posHandler.handlePosHoldOrder(session, userMessage);
-                break;
-            case 'POS_CHECKOUT':
-                response = await this.posHandler.handlePosCheckout(session, userMessage);
-                break;
-            case 'VIEW_ORDER_HISTORY':
-                response = this.orderHandler.handleViewOrderHistory(session);
-                break;
-            case 'CREATE_ORDER':
-                response = await this.posHandler.processOrderCollection(session, userMessage, context);
-                break;
-            case 'PAYMENT_CHECK':
-                response = await this.posHandler.handlePaymentCheck(session, userMessage);
-                break;
-            case 'REPORT_SALES':
-                response = await this.reportHandler.handleSalesReport(session, userMessage);
-                break;
-            case 'REPORT_TOP_PRODUCTS':
-                response = await this.reportHandler.handleTopProducts(session, userMessage);
-                break;
-            case 'REPORT_LOW_STOCK':
-                response = await this.reportHandler.handleLowStock(session, userMessage);
-                break;
-            case 'REPORT_PROFIT':
-                response = await this.reportHandler.handleProfitReport(session, userMessage);
-                break;
-            case 'MANAGE_CUSTOMER_SEARCH':
-                response = await this.entityHandler.handleCustomerSearch(session, userMessage);
-                break;
-            case 'MANAGE_CUSTOMER_UPDATE':
-                response = await this.entityHandler.handleCustomerUpdate(session, userMessage);
-                break;
-            case 'MANAGE_CUSTOMER_LIST':
-                response = this.entityHandler.handleCustomerList(session, userMessage);
-                break;
-            case 'MANAGE_SUPPLIER_LIST':
-                response = this.entityHandler.handleSupplierList(session);
-                break;
-            case 'MANAGE_SUPPLIER_SEARCH':
-                response = await this.entityHandler.handleSupplierSearch(session, userMessage);
-                break;
-            case 'MANAGE_INVENTORY_CHECK':
-                response = await this.entityHandler.handleInventoryCheck(session);
-                break;
-            case 'MANAGE_INVENTORY_STOCKOUT':
-                response = await this.entityHandler.handleInventoryStockout(session, userMessage);
-                break;
-            case 'MANAGE_INVENTORY_VIEW':
-                response = this.entityHandler.handleInventoryView(session);
-                break;
-            case 'LOCATE_PRODUCT':
-                response = await this.entityHandler.handleLocateProduct(session, userMessage);
-                break;
-            case 'MANAGE_BATCH_DISCOUNT':
-                response = await this.entityHandler.handleBatchDiscount(session, userMessage);
-                break;
-            case 'FREE_CHAT':
-            default:
-                response = await this.utils.handleFreeChat(sessionId, userMessage);
-                break;
-        }
+        const response = await this._dispatchIntent(session, userMessage, intentResult, context);
 
         const reply = response.content || response.reply;
         await this.chatRepo.addMessage(sessionId, 'assistant', reply, intentResult.intent, {
@@ -478,7 +448,7 @@ class ChatService {
         }
 
         const userType = session.userType || session.user_type || 'customer';
-        const intentResult = resolveIntent(userMessage, userType);
+        const intentResult = this._resolveIntentWithRbac(userMessage, userType);
         logger.info({ sessionId, intent: intentResult.intent }, 'Stream: Intent resolved');
 
         await this.chatRepo.addMessage(sessionId, 'user', userMessage, intentResult.intent);
@@ -506,111 +476,7 @@ class ChatService {
 
             metadata = { model: this.hfClient.model };
         } else {
-            // Data or write intents — get full response then simulate stream
-            switch (intentResult.intent) {
-                case 'CHECK_STOCK':
-                    response = await this.readHandler.handleCheckStock(session, userMessage);
-                    break;
-                case 'CHECK_PRICE':
-                    response = await this.readHandler.handleCheckPrice(session, userMessage);
-                    break;
-                case 'ORDER_STATUS':
-                    response = await this.readHandler.handleOrderStatus(session, userMessage);
-                    break;
-                case 'RECOMMENDATION':
-                    response = await this.readHandler.handleRecommendation(session, userMessage, intentResult);
-                    break;
-                case 'SEARCH_PRODUCT':
-                    response = await this.readHandler.handleSearchProduct(session, userMessage);
-                    break;
-                case 'HELP':
-                    response = this.utils.handleHelp();
-                    break;
-                case 'ADD_TO_CART':
-                    response = await this._handleAddToCart(session, userMessage);
-                    break;
-                case 'REMOVE_FROM_CART':
-                    response = await this._handleRemoveFromCart(session, userMessage);
-                    break;
-                case 'UPDATE_CART_ITEM':
-                    response = await this._handleUpdateCartItem(session, userMessage);
-                    break;
-                case 'VIEW_CART':
-                    response = this._handleViewCart(session);
-                    break;
-                case 'TRACK_ORDER':
-                    response = await this._handleTrackOrder(session, userMessage);
-                    break;
-                case 'CANCEL_ORDER':
-                    response = await this._handleCustomerCancelOrder(session, userMessage);
-                    break;
-                case 'CHECKOUT_GUIDE':
-                    response = this._handleCheckoutGuide(session);
-                    break;
-                case 'POS_ADD_ITEM':
-                    response = await this.posHandler.handlePosAddItem(session, userMessage);
-                    break;
-                case 'POS_HOLD_ORDER':
-                    response = await this.posHandler.handlePosHoldOrder(session, userMessage);
-                    break;
-                case 'POS_CHECKOUT':
-                    response = await this.posHandler.handlePosCheckout(session, userMessage);
-                    break;
-                case 'VIEW_ORDER_HISTORY':
-                    response = this.orderHandler.handleViewOrderHistory(session);
-                    break;
-                case 'CREATE_ORDER':
-                    response = await this.posHandler.processOrderCollection(session, userMessage, context);
-                    break;
-                case 'PAYMENT_CHECK':
-                    response = await this.posHandler.handlePaymentCheck(session, userMessage);
-                    break;
-                case 'REPORT_SALES':
-                    response = await this.reportHandler.handleSalesReport(session, userMessage);
-                    break;
-                case 'REPORT_TOP_PRODUCTS':
-                    response = await this.reportHandler.handleTopProducts(session, userMessage);
-                    break;
-                case 'REPORT_LOW_STOCK':
-                    response = await this.reportHandler.handleLowStock(session, userMessage);
-                    break;
-                case 'REPORT_PROFIT':
-                    response = await this.reportHandler.handleProfitReport(session, userMessage);
-                    break;
-                case 'MANAGE_CUSTOMER_SEARCH':
-                    response = await this.entityHandler.handleCustomerSearch(session, userMessage);
-                    break;
-                case 'MANAGE_CUSTOMER_UPDATE':
-                    response = await this.entityHandler.handleCustomerUpdate(session, userMessage);
-                    break;
-                case 'MANAGE_CUSTOMER_LIST':
-                    response = this.entityHandler.handleCustomerList(session, userMessage);
-                    break;
-                case 'MANAGE_SUPPLIER_LIST':
-                    response = this.entityHandler.handleSupplierList(session);
-                    break;
-                case 'MANAGE_SUPPLIER_SEARCH':
-                    response = await this.entityHandler.handleSupplierSearch(session, userMessage);
-                    break;
-                case 'MANAGE_INVENTORY_CHECK':
-                    response = await this.entityHandler.handleInventoryCheck(session);
-                    break;
-                case 'MANAGE_INVENTORY_STOCKOUT':
-                    response = await this.entityHandler.handleInventoryStockout(session, userMessage);
-                    break;
-                case 'MANAGE_INVENTORY_VIEW':
-                    response = this.entityHandler.handleInventoryView(session);
-                    break;
-                case 'MANAGE_BATCH_DISCOUNT':
-                    response = await this.entityHandler.handleBatchDiscount(session, userMessage);
-                    break;
-                case 'LOCATE_PRODUCT':
-                    response = await this.entityHandler.handleLocateProduct(session, userMessage);
-                    break;
-                default:
-                    response = await this.utils.handleFreeChat(sessionId, userMessage);
-                    break;
-            }
+            response = await this._dispatchIntent(session, userMessage, intentResult, context);
 
             fullText = response.content || response.reply;
             products = response.products || null;
