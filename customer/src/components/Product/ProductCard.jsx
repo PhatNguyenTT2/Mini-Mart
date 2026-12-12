@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ShoppingCart } from 'lucide-react';
 import { useStore } from '../../contexts/StoreContext';
 import chatFeedbackService from '../../services/chatFeedbackService';
+import { formatRecommendationReason } from '../../utils/recommendationReason';
 
 /**
  * ProductCard — Customer version
@@ -11,7 +12,14 @@ import chatFeedbackService from '../../services/chatFeedbackService';
  * - Hover reveals "Add to Cart" text
  * - Out-of-stock overlay when quantityOnShelf <= 0
  */
-export const ProductCard = ({ product, onAddToCart, trackingSource = 'organic' }) => {
+export const ProductCard = ({
+  product,
+  onAddToCart,
+  trackingSource = 'organic',
+  reason = null,
+  reasonProductName = null,
+  surface = null
+}) => {
   const [isHovered, setIsHovered] = useState(false);
   const navigate = useNavigate();
   const { selectedStore } = useStore();
@@ -47,9 +55,16 @@ export const ProductCard = ({ product, onAddToCart, trackingSource = 'organic' }
   };
 
   const handleCardClick = () => {
-    const targetUrl = trackingSource && trackingSource !== 'organic'
-      ? `/product/${product.id}?ref=chat&src=${encodeURIComponent(trackingSource)}`
-      : `/product/${product.id}`;
+    const params = new URLSearchParams();
+    if (trackingSource && trackingSource !== 'organic') {
+      params.set('ref', 'chat');
+      params.set('src', trackingSource);
+    }
+    if (surface) {
+      params.set('surface', surface);
+    }
+    const qs = params.toString();
+    const targetUrl = qs ? `/product/${product.id}?${qs}` : `/product/${product.id}`;
     navigate(targetUrl);
     if (!trackedClicksRef.current.has(product.id)) {
       chatFeedbackService.trackClick(product.id, selectedStore?.id, trackingSource);
@@ -143,6 +158,23 @@ export const ProductCard = ({ product, onAddToCart, trackingSource = 'organic' }
 
       {/* Product Info */}
       <div className="p-3.5">
+        {/* Recommendation Reason */}
+        {(() => {
+          const reasonLabel = formatRecommendationReason(
+            reason ?? product.reason,
+            reasonProductName ?? product.reasonProductName
+          );
+          if (!reasonLabel) return null;
+          return (
+            <div
+              className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-md px-2 py-0.5 mb-1.5 truncate"
+              title={reasonLabel}
+            >
+              {reasonLabel}
+            </div>
+          );
+        })()}
+
         {/* Category */}
         <div className="text-[11px] text-gray-400 mb-1 uppercase tracking-wider font-medium">
           {categoryName}

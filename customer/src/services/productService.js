@@ -92,6 +92,36 @@ const productService = {
   },
 
   /**
+   * Batch lookup products by IDs (chunked by 20 to match Catalog service cap)
+   * @param {Array<number|string>} ids
+   * @returns {Promise<Array<Object>>}
+   */
+  getProductsByIds: async (ids = []) => {
+    const uniqueIds = [...new Set((ids || []).map(Number).filter(id => Number.isInteger(id) && id > 0))]
+    if (uniqueIds.length === 0) return []
+
+    const chunks = []
+    for (let i = 0; i < uniqueIds.length; i += 20) {
+      chunks.push(uniqueIds.slice(i, i + 20))
+    }
+
+    try {
+      const responses = await Promise.all(
+        chunks.map(chunk => api.post('/products/batch', { ids: chunk }))
+      )
+      const products = []
+      for (const res of responses) {
+        const list = res?.data?.data?.products || []
+        products.push(...list)
+      }
+      return products
+    } catch (error) {
+      console.error('Error batch fetching products:', error)
+      return []
+    }
+  },
+
+  /**
    * Get FEFO batches for a product at a store — Inventory service (public)
    * Returns batches sorted by expiry_date ASC (First Expired, First Out)
    * @param {number} storeId

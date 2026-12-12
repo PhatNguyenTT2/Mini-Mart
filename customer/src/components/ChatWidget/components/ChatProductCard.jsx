@@ -4,6 +4,7 @@ import { Check, XCircle, ShoppingCart } from 'lucide-react'
 import { useCart } from '../../../contexts/CartContext'
 import { useStore } from '../../../contexts/StoreContext'
 import chatFeedbackService from '../../../services/chatFeedbackService'
+import { formatRecommendationReason } from '../../../utils/recommendationReason'
 
 const formatPrice = (price) => new Intl.NumberFormat('vi-VN').format(price)
 
@@ -17,7 +18,7 @@ const SOURCE_COLORS = {
 /**
  * ChatProductCard — Product card inside chatbot (Customer Edition)
  */
-export const ChatProductCard = ({ product }) => {
+export const ChatProductCard = ({ product, reason = null, reasonProductName = null }) => {
   const navigate = useNavigate()
   const { addToCart } = useCart()
   const { selectedStore } = useStore()
@@ -130,6 +131,21 @@ export const ChatProductCard = ({ product }) => {
 
       {/* Product Info */}
       <div className="flex-1 min-w-0 py-0.5">
+        {(() => {
+          const reasonLabel = formatRecommendationReason(
+            reason ?? product.reason,
+            reasonProductName ?? product.reasonProductName
+          );
+          if (!reasonLabel) return null;
+          return (
+            <p
+              className="text-[10px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-100 rounded px-1.5 py-0.5 mb-1 truncate max-w-full inline-block"
+              title={reasonLabel}
+            >
+              {reasonLabel}
+            </p>
+          );
+        })()}
         <p className="text-sm font-medium text-gray-800 truncate group-hover:text-emerald-700 transition-colors pr-10">{name}</p>
         <div className="flex items-center justify-between mt-1">
           <div className="flex flex-col">
