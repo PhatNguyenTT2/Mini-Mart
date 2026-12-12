@@ -379,6 +379,10 @@ async function main() {
         bundleMatchPct = inStockIds.length > 0 ? ((inModel / inStockIds.length) * 100).toFixed(2) : '0.00';
       }
 
+      if (bundleMatchPct !== null && Number(bundleMatchPct) < 95) {
+        console.warn(`WARN: in-stock model bundle coverage is ${bundleMatchPct}% (< 95%)`);
+      }
+
       console.log('Seed summary (store 1, seed=42):', {
         totalActive: total,
         normalInStock: countNormal,

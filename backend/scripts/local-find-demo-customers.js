@@ -85,7 +85,7 @@ async function main() {
             AND o.payment_status = 'paid'
             AND o.customer_id IS NOT NULL
           GROUP BY o.customer_id
-          HAVING COUNT(DISTINCT o.id) >= 5
+          HAVING COUNT(DISTINCT o.id) >= 4
         `),
         orderPool.query(`
           SELECT o.customer_id,
