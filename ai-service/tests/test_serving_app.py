@@ -49,7 +49,48 @@ def test_recommend_contract(tmp_path: Path) -> None:
         assert body["history_source"] == "bundle"
         assert body["model_version"] == "fixture"
         assert body["bundle_id"]
+        assert "rule_weight_lambda" not in body
+        assert "because_product_id" not in body["rankings"][0]
         assert "ai_inference_seconds" in client.get("/metrics").text
+
+
+def test_recommend_explain_returns_attribution_and_lambda(tmp_path: Path) -> None:
+    write_fixture_bundle(tmp_path / "bundle")
+    with _client(tmp_path / "bundle") as client:
+        candidates = [102, 105, 107, 555]
+        res = client.post(
+            "/recommend",
+            json={
+                "store_id": 1,
+                "user_id": 1,
+                "candidate_product_ids": candidates,
+                "context_product_ids": [106],
+                "explain": True,
+            },
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["rule_weight_lambda"] == 0.5
+        by_id = {r["product_id"]: r for r in body["rankings"]}
+        assert by_id[105]["because_product_id"] == 104
+        assert by_id[105]["because_kind"] == "history"
+        assert by_id[107]["because_product_id"] == 106
+        assert by_id[107]["because_kind"] == "context"
+        assert "because_product_id" not in by_id[555]
+
+        no_ctx = client.post(
+            "/recommend",
+            json={
+                "store_id": 1,
+                "user_id": None,
+                "candidate_product_ids": candidates,
+                "explain": True,
+            },
+        )
+        assert no_ctx.status_code == 200
+        for row in no_ctx.json()["rankings"]:
+            assert "because_product_id" not in row
+            assert "because_kind" not in row
 
 
 def test_other_store_ignores_bundle_user_data(tmp_path: Path) -> None:
@@ -115,3 +156,22 @@ def test_recommend_5000_candidates_under_20ms_p95(tmp_path: Path) -> None:
     timings.sort()
     p95 = timings[int(0.95 * (len(timings) - 1))]
     assert p95 < 20.0, f"5000-candidate p95 inference_ms={p95:.2f} exceeded 20ms"
+
+    with _client(tmp_path / "bundle-5k") as client:
+        exp_payload = {
+            "store_id": 1,
+            "user_id": 1,
+            "candidate_product_ids": candidates,
+            "explain": True,
+        }
+        assert client.post("/recommend", json=exp_payload).status_code == 200
+        exp_timings: list[float] = []
+        for _ in range(10):
+            res = client.post("/recommend", json=exp_payload)
+            assert res.status_code == 200
+            body = res.json()
+            assert body["rule_weight_lambda"] == 0.5
+            exp_timings.append(float(body["inference_ms"]))
+    exp_timings.sort()
+    exp_p95 = exp_timings[int(0.95 * (len(exp_timings) - 1))]
+    assert exp_p95 < 25.0, f"5000-candidate explain=True p95={exp_p95:.2f} exceeded 25ms"

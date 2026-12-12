@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -13,6 +14,8 @@ class RecommendRequest(BaseModel):
     persona_cluster: int | None = Field(default=None, ge=0, le=7)
     candidate_product_ids: list[int] = Field(min_length=1, max_length=5000)
     context_product_id: int | None = Field(default=None, gt=0)
+    context_product_ids: list[int] = Field(default_factory=list, max_length=100)
+    explain: bool = False
 
     @field_validator("candidate_product_ids")
     @classmethod
@@ -23,11 +26,22 @@ class RecommendRequest(BaseModel):
             raise ValueError("candidate IDs must be unique")
         return values
 
+    @field_validator("context_product_ids")
+    @classmethod
+    def validate_context_product_ids(cls, values: list[int]) -> list[int]:
+        if any(value <= 0 for value in values):
+            raise ValueError("context product IDs must be positive")
+        return values
+
 
 class ProductRanking(BaseModel):
     product_id: int
     rank: int = Field(gt=0)
     ai_score: float
+    deep_z: float | None = None
+    rule_z: float | None = None
+    because_product_id: int | None = None
+    because_kind: Literal["context", "history"] | None = None
 
     @field_validator("ai_score")
     @classmethod
@@ -43,6 +57,7 @@ class RecommendResponse(BaseModel):
     model_version: str
     bundle_id: str
     history_source: str
+    rule_weight_lambda: float | None = None
     fallback_items: list[int] = Field(default_factory=list)
 
 

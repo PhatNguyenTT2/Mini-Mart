@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse, Response
@@ -124,7 +124,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.get("/health/ready", response_model=HealthResponse)(readiness)
     application.get("/health", response_model=HealthResponse)(readiness)
 
-    @application.post("/recommend", response_model=RecommendResponse)
+    @application.post(
+        "/recommend",
+        response_model=RecommendResponse,
+        response_model_exclude_none=True,
+    )
     def recommend(request: RecommendRequest) -> RecommendResponse:
         runtime = cast(HybridRuntime | None, application.state.runtime)
         provider = cast(OrderHistoryProvider | None, application.state.history)
@@ -144,6 +148,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             request.candidate_product_ids,
             history=history.product_ids,
             context_product_id=request.context_product_id,
+            context_product_ids=request.context_product_ids,
+            explain=request.explain,
         )
         elapsed = time.perf_counter() - started
         HISTORY_SOURCE.labels(source=history.source).inc()
@@ -152,13 +158,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         REQUESTS.labels(status="ok").inc()
         return RecommendResponse(
             rankings=[
-                ProductRanking(product_id=row.product_id, rank=row.rank, ai_score=row.score)
+                ProductRanking(
+                    product_id=row.product_id,
+                    rank=row.rank,
+                    ai_score=row.score,
+                    deep_z=row.deep_z,
+                    rule_z=row.rule_z,
+                    because_product_id=row.because_product_id,
+                    because_kind=cast(Literal["context", "history"] | None, row.because_kind),
+                )
                 for row in result.rankings
             ],
             inference_ms=round(elapsed * 1000, 3),
             model_version=runtime.model_version,
             bundle_id=runtime.bundle_id,
             history_source=history.source,
+            rule_weight_lambda=runtime.rule_weight_lambda if request.explain else None,
             fallback_items=list(result.fallback_items),
         )
 

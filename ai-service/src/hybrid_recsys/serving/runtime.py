@@ -19,6 +19,10 @@ class ScoredCandidate:
     rank: int
     score: float
     in_catalog: bool
+    deep_z: float | None = None
+    rule_z: float | None = None
+    because_product_id: int | None = None
+    because_kind: str | None = None
 
 
 @dataclass(frozen=True)
@@ -95,6 +99,42 @@ class HybridRuntime:
                 np.add.at(result, a.rule_candidates[first:last], a.rule_confidences[first:last])
         return result
 
+    def rule_scores_with_attribution(
+        self, contexts: Iterable[int], explicit_contexts: set[int]
+    ) -> tuple[NDArray[np.float64], NDArray[np.int64], NDArray[np.float64]]:
+        a = self.arrays
+        num_items = len(a.raw_item_ids)
+        result = np.zeros(num_items, dtype=np.float64)
+        best_conf = np.zeros(num_items, dtype=np.float64)
+        best_ctx = np.full(num_items, -1, dtype=np.int64)
+        for context in sorted(set(contexts)):
+            first, last = int(a.rule_offsets[context]), int(a.rule_offsets[context + 1])
+            if first >= last:
+                continue
+            cands = a.rule_candidates[first:last]
+            confs = a.rule_confidences[first:last]
+            np.add.at(result, cands, confs)
+            ctx_is_explicit = context in explicit_contexts
+            ctx_raw_id = int(a.raw_item_ids[context])
+            for cand_raw, conf_raw in zip(cands, confs, strict=True):
+                cand = int(cand_raw)
+                conf = float(conf_raw)
+                if conf <= 0.0:
+                    continue
+                prev_conf = float(best_conf[cand])
+                prev_ctx = int(best_ctx[cand])
+                if conf > prev_conf:
+                    best_conf[cand] = conf
+                    best_ctx[cand] = context
+                elif conf == prev_conf and prev_ctx >= 0:
+                    prev_is_explicit = prev_ctx in explicit_contexts
+                    prev_raw_id = int(a.raw_item_ids[prev_ctx])
+                    if (ctx_is_explicit and not prev_is_explicit) or (
+                        ctx_is_explicit == prev_is_explicit and ctx_raw_id < prev_raw_id
+                    ):
+                        best_ctx[cand] = context
+        return result, best_ctx, best_conf
+
     def rules_for(
         self, product_id: int, *, allowed: set[int] | None = None
     ) -> list[tuple[int, float]]:
@@ -167,12 +207,16 @@ class HybridRuntime:
         *,
         history: Iterable[int] = (),
         context_product_id: int | None = None,
+        context_product_ids: Sequence[int] = (),
+        explain: bool = False,
     ) -> ScoreResult:
         """Rank every candidate; ids outside the catalog are ranked last, never dropped."""
         dense_history = sorted({self.item_index[p] for p in history if p in self.item_index})
         known = [(p, self.item_index[p]) for p in candidates if p in self.item_index]
         unknown = [p for p in candidates if p not in self.item_index]
-        scored: list[tuple[float, int, bool]] = []
+        scored: list[
+            tuple[float, int, bool, float | None, float | None, int | None, str | None]
+        ] = []
         if known:
             dense = np.asarray([i for _, i in known], dtype=np.int64)
             user = self.user_vector(user_id, dense_history)
@@ -180,18 +224,53 @@ class HybridRuntime:
                 deep = (self._items64 @ user)[dense]
             else:
                 deep = self._items64[dense] @ user
-            contexts = set(dense_history)
-            if context_product_id is not None and context_product_id in self.item_index:
-                contexts.add(self.item_index[context_product_id])
-            rule = self.rule_scores(contexts)[dense]
-            fused = zscore(deep) + self.rule_weight_lambda * zscore(rule)
-            scored = [(float(s), p, True) for (p, _), s in zip(known, fused, strict=True)]
-        floor = min((s for s, _, _ in scored), default=0.0) - 1.0
-        scored += [(floor, p, False) for p in unknown]
+            explicit_contexts = {
+                self.item_index[p]
+                for p in (*context_product_ids, context_product_id)
+                if p is not None and p in self.item_index
+            }
+            contexts = set(dense_history) | explicit_contexts
+            if explain:
+                full_rule, best_ctx, best_conf = self.rule_scores_with_attribution(
+                    contexts, explicit_contexts
+                )
+                rule = full_rule[dense]
+            else:
+                rule = self.rule_scores(contexts)[dense]
+            z_deep = zscore(deep)
+            z_rule = zscore(rule)
+            fused = z_deep + self.rule_weight_lambda * z_rule
+            if explain:
+                for (p, dense_idx), s, dz, rz in zip(known, fused, z_deep, z_rule, strict=True):
+                    because_pid: int | None = None
+                    because_kind: str | None = None
+                    if best_ctx[dense_idx] >= 0 and float(best_conf[dense_idx]) > 0.0:
+                        ctx_idx = int(best_ctx[dense_idx])
+                        because_pid = int(self.arrays.raw_item_ids[ctx_idx])
+                        because_kind = "context" if ctx_idx in explicit_contexts else "history"
+                    scored.append(
+                        (float(s), p, True, float(dz), float(rz), because_pid, because_kind)
+                    )
+            else:
+                scored = [
+                    (float(s), p, True, None, None, None, None)
+                    for (p, _), s in zip(known, fused, strict=True)
+                ]
+        floor = min((row[0] for row in scored), default=0.0) - 1.0
+        scored += [(floor, p, False, None, None, None, None) for p in unknown]
         scored.sort(key=lambda row: (-row[0], row[1]))
         rankings = tuple(
-            ScoredCandidate(product_id=p, rank=r, score=s, in_catalog=k)
-            for r, (s, p, k) in enumerate(scored, start=1)
+            ScoredCandidate(
+                product_id=p,
+                rank=r,
+                score=s,
+                in_catalog=k,
+                deep_z=dz,
+                rule_z=rz,
+                because_product_id=bpid,
+                because_kind=bkind,
+            )
+            for r, (s, p, k, dz, rz, bpid, bkind) in enumerate(scored, start=1)
         )
         return ScoreResult(
             rankings=rankings,
