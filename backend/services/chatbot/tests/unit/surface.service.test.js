@@ -162,7 +162,13 @@ describe('SurfaceService & Recommendation Routes', () => {
 
       const res = await service.recommend({ storeId: 1, userId: null, limit: 5, surface: 'home' });
 
-      expect(hybridService.score).toHaveBeenCalledTimes(1);
+      expect(hybridService.score).toHaveBeenCalledWith(
+        expect.any(Array),
+        null,
+        1,
+        'retail',
+        expect.objectContaining({ skipAi: true })
+      );
       const passedCandidates = hybridService.score.mock.calls[0][0];
       expect(passedCandidates.length).toBeLessThanOrEqual(300);
       expect(res.items.map(i => i.productId)).toEqual([5000, 4999]);

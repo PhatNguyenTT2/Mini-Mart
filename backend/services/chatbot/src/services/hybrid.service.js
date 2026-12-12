@@ -35,7 +35,7 @@ class HybridRecommendationService extends EventEmitter {
         }
 
         // ── Step 0: Deep Learning ONNX Fast Path ──
-        if (this.aiClient) {
+        if (this.aiClient && !options.skipAi) {
             try {
                 const contentPids = new Set(contentResults.map(r => Number(r.product_id)));
                 const candidateIds = Array.from(contentPids);

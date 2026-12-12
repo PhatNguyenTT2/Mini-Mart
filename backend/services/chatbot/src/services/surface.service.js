@@ -250,7 +250,8 @@ class SurfaceService {
         'retail',
         {
           isGeneralRecQuery: surface === 'home',
-          contextProductId: normalizedContextIds[0] ?? null
+          contextProductId: normalizedContextIds[0] ?? null,
+          skipAi: true
         }
       );
 
