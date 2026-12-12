@@ -11,9 +11,11 @@ import pytest
 
 from hybrid_recsys.errors import IntegrityError
 from hybrid_recsys.hashing import canonical_json_sha256, sha256_file
+from hybrid_recsys.models.registry import default_spec, train_local_model
 from hybrid_recsys.serving.bundle import export_bundle
 from hybrid_recsys.serving.fixture import fixture_state, write_rules
 from hybrid_recsys.serving.runtime import HybridRuntime
+from hybrid_recsys.training.inputs import load_pipeline_inputs
 
 TOOLS_DIR = Path(__file__).resolve().parents[1] / "tools"
 if str(TOOLS_DIR) not in sys.path:
@@ -266,17 +268,51 @@ def test_ab_push_builder_assigns_single_arm_and_respects_no_mostpop() -> None:
     assert all(len(arms) == 1 for arms in by_user_arms.values())
 
 
+def test_baseline_scorers_match_registry_on_fixture(tmp_path: Path) -> None:
+    config_path, bundle_dir, _ = _build_fixture_env(tmp_path, name="baselines")
+    cfg = constrained_eval._resolve_eval_config(config_path)
+    inputs = load_pipeline_inputs(
+        cfg.snapshot_root,
+        cfg.feature_root,
+        dataset_id=cfg.dataset_id,
+        identity=cfg.feature_identity,
+    )
+    protocol = inputs.validation_protocol
+    runtime = HybridRuntime.load(bundle_dir)
+
+    raw_to_internal = {int(rid): idx for idx, rid in enumerate(inputs.snapshot.raw_item_ids)}
+    proto_to_internal = tuple(raw_to_internal[int(rid)] for rid in protocol.raw_item_ids)
+
+    mostpop_bundle = train_local_model(inputs.snapshot, protocol, default_spec("mostpop"), seed=42)
+    rule_bundle = train_local_model(inputs.snapshot, protocol, default_spec("rule_only"), seed=42)
+
+    got_pop = constrained_eval._build_mostpop_scores(inputs)
+    expected_pop = np.asarray(mostpop_bundle.scorer(0, proto_to_internal), dtype=np.float64)
+    np.testing.assert_allclose(got_pop, expected_pop, atol=0.0, rtol=0.0)
+
+    got_rules = constrained_eval._build_rule_only_scores(inputs, runtime, rules_root=None)
+    for uid in protocol.eligible_user_ids:
+        expected_rule = np.asarray(rule_bundle.scorer(uid, proto_to_internal), dtype=np.float64)
+        np.testing.assert_allclose(got_rules[uid], expected_rule, atol=0.0, rtol=0.0)
+
+
 def test_verify_s4_parity_enforces_strict_topk_and_gauc_tolerances(tmp_path: Path) -> None:
     val_dir = tmp_path / "work" / "validation"
     hybrid_ref = val_dir / "hybrid-l0.5-s42" / "result.json"
     deep_ref = val_dir / "deep-s42" / "result.json"
+    rule_ref = val_dir / "rule" / "result.json"
+    mostpop_ref = val_dir / "mostpop" / "result.json"
     base_metrics = {
         "Hybrid": {"HR@10": 0.20, "NDCG@10": 0.065, "GAUC": 0.8384665672697466},
         "Deep-only": {"HR@10": 0.09, "NDCG@10": 0.020, "GAUC": 0.8301560578140014},
+        "Rule-only": {"HR@10": 0.195, "NDCG@10": 0.062, "GAUC": 0.577},
+        "MostPop": {"HR@10": 0.012, "NDCG@10": 0.0018, "GAUC": 0.683},
     }
     refs = {
         "Hybrid": (hybrid_ref, base_metrics["Hybrid"]),
         "Deep-only": (deep_ref, base_metrics["Deep-only"]),
+        "Rule-only": (rule_ref, base_metrics["Rule-only"]),
+        "MostPop": (mostpop_ref, base_metrics["MostPop"]),
     }
 
     report = constrained_eval._verify_s4_parity(
@@ -292,6 +328,8 @@ def test_verify_s4_parity_enforces_strict_topk_and_gauc_tolerances(tmp_path: Pat
                 "NDCG@10": 0.020,
                 "GAUC": base_metrics["Deep-only"]["GAUC"] + 3e-8,
             },
+            "Rule-only": dict(base_metrics["Rule-only"]),
+            "MostPop": dict(base_metrics["MostPop"]),
         },
         val_cutoff=10,
     )
@@ -303,8 +341,8 @@ def test_verify_s4_parity_enforces_strict_topk_and_gauc_tolerances(tmp_path: Pat
         constrained_eval._verify_s4_parity(
             refs,
             {
+                **{k: dict(v) for k, v in base_metrics.items()},
                 "Hybrid": {**base_metrics["Hybrid"], "HR@10": 0.20 + 2e-9},
-                "Deep-only": dict(base_metrics["Deep-only"]),
             },
             val_cutoff=10,
         )
@@ -313,8 +351,8 @@ def test_verify_s4_parity_enforces_strict_topk_and_gauc_tolerances(tmp_path: Pat
         constrained_eval._verify_s4_parity(
             refs,
             {
+                **{k: dict(v) for k, v in base_metrics.items()},
                 "Hybrid": {**base_metrics["Hybrid"], "NDCG@10": 0.065 + 2e-9},
-                "Deep-only": dict(base_metrics["Deep-only"]),
             },
             val_cutoff=10,
         )
@@ -323,11 +361,31 @@ def test_verify_s4_parity_enforces_strict_topk_and_gauc_tolerances(tmp_path: Pat
         constrained_eval._verify_s4_parity(
             refs,
             {
-                "Hybrid": dict(base_metrics["Hybrid"]),
+                **{k: dict(v) for k, v in base_metrics.items()},
                 "Deep-only": {
                     **base_metrics["Deep-only"],
                     "GAUC": base_metrics["Deep-only"]["GAUC"] + 2e-6,
                 },
+            },
+            val_cutoff=10,
+        )
+
+    with pytest.raises(IntegrityError, match=r"MostPop HR@10"):
+        constrained_eval._verify_s4_parity(
+            refs,
+            {
+                **{k: dict(v) for k, v in base_metrics.items()},
+                "MostPop": {**base_metrics["MostPop"], "HR@10": 0.012 + 2e-9},
+            },
+            val_cutoff=10,
+        )
+
+    with pytest.raises(IntegrityError, match=r"Rule-only NDCG@10"):
+        constrained_eval._verify_s4_parity(
+            refs,
+            {
+                **{k: dict(v) for k, v in base_metrics.items()},
+                "Rule-only": {**base_metrics["Rule-only"], "NDCG@10": 0.062 + 2e-9},
             },
             val_cutoff=10,
         )

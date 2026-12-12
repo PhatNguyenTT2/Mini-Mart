@@ -1,8 +1,8 @@
 """Stock-constrained offline evaluator on frozen VAL protocol + A/B feedback simulator.
 
-Evaluates Hybrid, Deep-only, Rule-only (MostPop tie-break), and MostPop on the frozen
-validation protocol under deterministic catalog in-stock sampling, with paired and
-shared-resample bootstrap confidence intervals. Never opens or touches TEST data.
+Evaluates Hybrid, Deep-only, Rule-only, and MostPop on the frozen validation protocol
+under deterministic catalog in-stock sampling, with paired and shared-resample bootstrap
+confidence intervals. Never opens or touches TEST data.
 """
 
 from __future__ import annotations
@@ -14,7 +14,6 @@ import sys
 import urllib.error
 import urllib.request
 import uuid
-from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -23,8 +22,14 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
+from hybrid_recsys.data.pair_rules import load_pair_rule_table
+from hybrid_recsys.data.rules import AprioriRuleTable
 from hybrid_recsys.errors import IntegrityError
 from hybrid_recsys.evaluation.metrics import ranking_metrics
+from hybrid_recsys.hashing import sha256_file
+from hybrid_recsys.models.baselines import MostPopScorer
+from hybrid_recsys.models.confirmatory import ConfirmatoryRuleScorer
+from hybrid_recsys.models.proposed import RuleOnlyScorer
 from hybrid_recsys.protocol import PreparedProtocol
 from hybrid_recsys.serving.runtime import HybridRuntime
 from hybrid_recsys.statistics.bootstrap import paired_bootstrap_delta
@@ -46,6 +51,7 @@ LOCAL_STORE_COVERAGE_NOTE = (
 class ConstrainedConfig:
     snapshot_root: Path
     feature_root: Path
+    rules_root: Path | None
     work_root: Path | None
     dataset_id: str | None
     feature_identity: FeatureIdentity
@@ -68,6 +74,7 @@ def _resolve_eval_config(config_path: Path) -> ConstrainedConfig:
     return ConstrainedConfig(
         snapshot_root=snapshot_root,
         feature_root=feature_root,
+        rules_root=_resolve(raw.get("rules_root")),
         work_root=_resolve(raw.get("work_root")),
         dataset_id=raw.get("dataset_id"),
         feature_identity=FeatureIdentity(**raw.get("feature_identity", {})),
@@ -92,16 +99,64 @@ def sample_in_stock_mask(num_items: int, in_stock_rate: float, seed: int) -> NDA
     return mask
 
 
-def _train_purchase_counts(inputs: PipelineInputs) -> NDArray[np.float64]:
-    num_items = len(inputs.validation_protocol.raw_item_ids)
-    counts = np.zeros(num_items, dtype=np.float64)
-    counter: Counter[int] = Counter()
-    for event in inputs.snapshot.events_by_split["train"]:
-        if event.event_type == "purchase" and event.item_id in inputs.item_id_map:
-            counter[inputs.item_id_map[event.item_id]] += 1
-    for idx, count in counter.items():
-        counts[idx] = float(count)
-    return counts
+def _build_mostpop_scores(inputs: PipelineInputs) -> NDArray[np.float64]:
+    """Score TRAIN organic purchase counts mapped by raw ID to protocol candidate order."""
+    organic_train = tuple(
+        event
+        for event in inputs.snapshot.events_by_split["train"]
+        if event.event_origin == "organic"
+    )
+    raw_to_internal = {int(raw_id): idx for idx, raw_id in enumerate(inputs.snapshot.raw_item_ids)}
+    proto_to_internal = tuple(
+        raw_to_internal[int(raw_id)] for raw_id in inputs.validation_protocol.raw_item_ids
+    )
+    scorer = MostPopScorer(organic_train)
+    return np.asarray(scorer(0, proto_to_internal), dtype=np.float64)
+
+
+def _build_rule_only_scores(
+    inputs: PipelineInputs,
+    runtime: HybridRuntime,
+    rules_root: Path | None,
+) -> dict[int, NDArray[np.float64]]:
+    """Score Rule-only baseline using package scorer without custom tie-breaking."""
+    protocol = inputs.validation_protocol
+    if rules_root is not None:
+        source_meta = runtime.manifest.get("source", {})
+        expected_sha = str(
+            source_meta.get("rules_manifest_sha256") or sha256_file(rules_root / "manifest.json")
+        )
+        pair_rules = load_pair_rule_table(rules_root, expected_manifest_sha256=expected_sha)
+        try:
+            scorer = ConfirmatoryRuleScorer(protocol, pair_rules)
+            return {
+                uid: np.asarray(scorer(uid, protocol.candidate_item_ids), dtype=np.float64)
+                for uid in protocol.eligible_user_ids
+            }
+        finally:
+            pair_rules.close()
+
+    raw_rules = AprioriRuleTable.fit(inputs.snapshot, min_support=1)
+    item_map = inputs.item_id_map
+    proto_rules = AprioriRuleTable(
+        pair_confidence={
+            (item_map[left], item_map[right]): conf
+            for (left, right), conf in raw_rules.pair_confidence.items()
+            if left in item_map and right in item_map
+        },
+        context_counts={
+            item_map[item_id]: count
+            for item_id, count in raw_rules.context_counts.items()
+            if item_id in item_map
+        },
+        basket_count=raw_rules.basket_count,
+        min_support=raw_rules.min_support,
+    )
+    rule_scorer = RuleOnlyScorer(protocol, proto_rules)
+    return {
+        uid: np.asarray(rule_scorer(uid, protocol.candidate_item_ids), dtype=np.float64)
+        for uid in protocol.eligible_user_ids
+    }
 
 
 def _validate_bundle_against_inputs(
@@ -201,19 +256,18 @@ def _load_val_result_json(
     val_dir = work_root / "validation"
     if not val_dir.is_dir():
         return None
-    hybrid_path = val_dir / f"hybrid-l{lam:g}-s{bundle_seed}" / "result.json"
-    deep_path = val_dir / f"deep-s{bundle_seed}" / "result.json"
-    if not hybrid_path.is_file() or not deep_path.is_file():
-        return None
+    expected_paths = {
+        "Hybrid": val_dir / f"hybrid-l{lam:g}-s{bundle_seed}" / "result.json",
+        "Deep-only": val_dir / f"deep-s{bundle_seed}" / "result.json",
+        "Rule-only": val_dir / "rule" / "result.json",
+        "MostPop": val_dir / "mostpop" / "result.json",
+    }
+    missing = [str(path) for path in expected_paths.values() if not path.is_file()]
+    if missing:
+        raise IntegrityError(f"missing S4 VAL reference artifacts: {', '.join(missing)}")
     return {
-        "Hybrid": (
-            hybrid_path,
-            json.loads(hybrid_path.read_text(encoding="utf-8"))["metrics"],
-        ),
-        "Deep-only": (
-            deep_path,
-            json.loads(deep_path.read_text(encoding="utf-8"))["metrics"],
-        ),
+        method: (path, json.loads(path.read_text(encoding="utf-8"))["metrics"])
+        for method, path in expected_paths.items()
     }
 
 
@@ -229,12 +283,16 @@ def _verify_s4_parity(
         "verified": True,
         "methods": {},
     }
-    for method in ("Hybrid", "Deep-only"):
+    for method in ("Hybrid", "Deep-only", "Rule-only", "MostPop"):
         ref_path, ref_metrics = refs[method]
         observed = actual_val_metrics[method]
         diffs: dict[str, Any] = {}
         for metric_name in (f"HR@{val_cutoff}", f"NDCG@{val_cutoff}", "GAUC"):
-            tol = GAUC_PARITY_TOLERANCE if metric_name == "GAUC" else PARITY_TOLERANCE
+            tol = (
+                GAUC_PARITY_TOLERANCE
+                if (metric_name == "GAUC" and method in {"Hybrid", "Deep-only"})
+                else PARITY_TOLERANCE
+            )
             expected_val = float(ref_metrics[metric_name])
             actual_val = float(observed[metric_name])
             diff = abs(actual_val - expected_val)
@@ -400,9 +458,9 @@ def _evaluate_single_rate(
     is_unconstrained = abs(rate - 1.0) <= 1e-12
     val_cutoff = protocol.manifest.cutoff
     verify_val = is_unconstrained and val_refs is not None
-    hr_val_by_method: dict[str, list[float]] = {"Hybrid": [], "Deep-only": []}
-    ndcg_val_by_method: dict[str, list[float]] = {"Hybrid": [], "Deep-only": []}
-    gauc_val_by_method: dict[str, list[float]] = {"Hybrid": [], "Deep-only": []}
+    hr_val_by_method: dict[str, list[float]] = {m: [] for m in method_names}
+    ndcg_val_by_method: dict[str, list[float]] = {m: [] for m in method_names}
+    gauc_val_by_method: dict[str, list[float]] = {m: [] for m in method_names}
 
     for uid in protocol.eligible_user_ids:
         case = protocol.case_for(uid)
@@ -429,7 +487,7 @@ def _evaluate_single_rate(
         for method in method_names:
             masked = protocol.mask_scores(uid, vectors[method])
             masked[~in_stock_mask] = -np.inf
-            eval_k = val_cutoff if (verify_val and method in {"Hybrid", "Deep-only"}) else cutoff
+            eval_k = val_cutoff if verify_val else cutoff
             user_row = ranking_metrics(
                 scores=masked,
                 positive_indices=pos,
@@ -438,7 +496,7 @@ def _evaluate_single_rate(
                 raw_item_ids=raw_items,
                 k=eval_k,
             )
-            if verify_val and method in {"Hybrid", "Deep-only"}:
+            if verify_val:
                 hr_val_by_method[method].append(user_row.hit_rate)
                 ndcg_val_by_method[method].append(user_row.ndcg)
                 if user_row.gauc is not None:
@@ -470,7 +528,7 @@ def _evaluate_single_rate(
                 f"NDCG@{val_cutoff}": float(np.mean(ndcg_val_by_method[method])),
                 "GAUC": float(np.mean(gauc_val_by_method[method])),
             }
-            for method in ("Hybrid", "Deep-only")
+            for method in method_names
         }
         s4_verification = _verify_s4_parity(val_refs, actual_val, val_cutoff)
 
@@ -675,14 +733,16 @@ def render_markdown(payload: dict[str, Any]) -> str:
                     "|---|---|---|---:|---:|---:|---:|",
                 ]
             )
-            for method in ("Hybrid", "Deep-only"):
+            for method in ("Hybrid", "Deep-only", "Rule-only", "MostPop"):
                 m_ver = ver["methods"][method]
                 ref_file = m_ver["reference_file"]
                 for metric_name in (f"HR@{ver['val_cutoff']}", f"NDCG@{ver['val_cutoff']}", "GAUC"):
                     dm = m_ver["metrics"][metric_name]
                     tol = dm.get(
                         "tolerance",
-                        gauc_tol if metric_name == "GAUC" else topk_tol,
+                        gauc_tol
+                        if (metric_name == "GAUC" and method in {"Hybrid", "Deep-only"})
+                        else topk_tol,
                     )
                     lines.append(
                         f"| {method} | `{ref_file}` | {metric_name} | "
@@ -745,16 +805,14 @@ def evaluate_constrained(
         raise ValueError(f"cutoff {cutoff} exceeds catalog size {num_items}")
 
     runtime_deep = HybridRuntime(replace(runtime.arrays, rule_weight_lambda=0.0))
-    pop_scores = _train_purchase_counts(inputs)
-    pop_max = float(np.max(pop_scores)) if pop_scores.size else 0.0
-    pop_tie_break = 1e-10 * (pop_scores / (pop_max + 1.0))
+    pop_scores = _build_mostpop_scores(inputs)
+    rule_scores = _build_rule_only_scores(inputs, runtime, cfg.rules_root)
 
     raw_users = inputs.snapshot.raw_user_ids
     raw_to_pos = {int(rid): idx for idx, rid in enumerate(protocol.raw_item_ids)}
 
     hybrid_scores: dict[int, NDArray[np.float64]] = {}
     deep_scores: dict[int, NDArray[np.float64]] = {}
-    rule_scores: dict[int, NDArray[np.float64]] = {}
 
     for uid in protocol.eligible_user_ids:
         case = protocol.case_for(uid)
@@ -772,7 +830,6 @@ def evaluate_constrained(
         deep_scores[uid] = _score_unmasked_with_runtime(
             runtime_deep, raw_uid, unmasked_raw, train_hist_raw, raw_to_pos, num_items
         )
-        rule_scores[uid] = runtime.rule_scores(hist_dense) + pop_tie_break
 
     val_refs = _load_val_result_json(cfg.work_root, runtime.rule_weight_lambda, bundle_seed)
 
