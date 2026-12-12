@@ -139,7 +139,8 @@ export const NavigationMenuSection = ({ isCollapsed, toggleCollapse }) => {
             { name: 'Profit', href: '/reports/profit' },
             { name: 'Inventory', href: '/reports/inventory' },
             { name: 'Employee Sales', href: '/reports/employee-sales' },
-            { name: 'Customer Sales', href: '/reports/customer-sales' }
+            { name: 'Customer Sales', href: '/reports/customer-sales' },
+            { name: 'Gợi ý cửa hàng', href: '/reports/insights' }
           ]
         },
       ],

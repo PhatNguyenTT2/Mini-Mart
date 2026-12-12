@@ -1,6 +1,7 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
 import { Dashboard, ViewProduct, Products, ProductBatches, LoginSignup, Orders, Categories, Employees, Customers, Suppliers, Inventories, DetailInventories, PurchaseReports, SalesReports, ProfitReports, Roles, POSManagement, Settings, NoAccess } from "./pages";
 import InventoryReport from "./pages/reports/InventoryReport";
+import StoreInsights from "./pages/reports/Insights";
 import EmployeeSalesReport from "./pages/reports/EmployeeSales";
 import CustomerSalesReport from "./pages/reports/CustomerSales";
 import { ProductQRCodes } from "./pages/ProductQRCodes";
@@ -247,6 +248,14 @@ function App() {
             element={
               <ProtectedRoute requiredPermission={PERMISSIONS.VIEW_REPORTS}>
                 <CustomerSalesReport />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/reports/insights"
+            element={
+              <ProtectedRoute requiredPermission={PERMISSIONS.VIEW_REPORTS}>
+                <StoreInsights />
               </ProtectedRoute>
             }
           />
