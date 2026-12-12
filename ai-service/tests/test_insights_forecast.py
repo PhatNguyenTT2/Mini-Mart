@@ -169,3 +169,14 @@ def test_t3_sigma_formula_and_constant_series_mase_na() -> None:
     assert bundle.coverage_comparison[0].all_products_coverage >= (
         bundle.coverage_comparison[1].all_products_coverage
     )
+
+
+def test_serving_mode_without_product_eval_matches_production_forecasts() -> None:
+    snap = _make_snapshot(num_complete_weeks=12, include_trap_and_demo=True)
+    weekly = build_weekly_matrix(snap)
+    full_bundle = forecast_catalog_demand(weekly, include_product_eval=True)
+    fast_bundle = forecast_catalog_demand(weekly, include_product_eval=False)
+
+    assert fast_bundle.category_forecasts == full_bundle.category_forecasts
+    assert fast_bundle.product_forecasts == full_bundle.product_forecasts
+    assert fast_bundle.category_metrics == full_bundle.category_metrics

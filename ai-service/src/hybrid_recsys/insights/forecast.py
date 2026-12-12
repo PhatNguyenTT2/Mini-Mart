@@ -270,6 +270,7 @@ def forecast_catalog_demand(
     eval_horizon: int = 4,
     select_horizon: int = 4,
     z_value: float = 1.65,
+    include_product_eval: bool = True,
 ) -> ForecastBundle:
     """Run causal nested backtest, category selection, and T3 product disaggregation."""
     num_cats, num_weeks = weekly.category_matrix.shape
@@ -403,53 +404,56 @@ def forecast_catalog_demand(
             p_series = weekly.product_matrix[p_idx]
             p_info = weekly.product_info[pid]
 
-            actual_eval = np.asarray([float(p_series[t]) for t in outer_indices], dtype=np.float64)
-            naive_eval = np.asarray(
-                [forecast_naive(p_series[:t]) for t in outer_indices], dtype=np.float64
-            )
-            ma4_eval = np.asarray(
-                [forecast_ma4(p_series[:t]) for t in outer_indices], dtype=np.float64
-            )
-            ses_eval = _causal_ses_predictions(
-                p_series, outer_indices, select_horizon=select_horizon
-            )
-            croston_eval = np.asarray(
-                [forecast_croston(p_series[:t]) for t in outer_indices], dtype=np.float64
-            )
+            if include_product_eval:
+                actual_eval = np.asarray(
+                    [float(p_series[t]) for t in outer_indices], dtype=np.float64
+                )
+                naive_eval = np.asarray(
+                    [forecast_naive(p_series[:t]) for t in outer_indices], dtype=np.float64
+                )
+                ma4_eval = np.asarray(
+                    [forecast_ma4(p_series[:t]) for t in outer_indices], dtype=np.float64
+                )
+                ses_eval = _causal_ses_predictions(
+                    p_series, outer_indices, select_horizon=select_horizon
+                )
+                croston_eval = np.asarray(
+                    [forecast_croston(p_series[:t]) for t in outer_indices], dtype=np.float64
+                )
 
-            topdown_eval = np.empty(len(outer_indices), dtype=np.float64)
-            prod_total_before_start = float(np.sum(p_series[: outer_indices[0]])) > 0.0
-            for offset, t in enumerate(outer_indices):
-                hist_p_units = float(np.sum(p_series[:t]))
-                share_t = (hist_p_units + 1.0) / (cat_totals_before[t] + float(k_cat))
-                f_i_t = max(0.0, cat_causal_forecasts[(cid, t)] * share_t)
-                topdown_eval[offset] = f_i_t
+                topdown_eval = np.empty(len(outer_indices), dtype=np.float64)
+                prod_total_before_start = float(np.sum(p_series[: outer_indices[0]])) > 0.0
+                for offset, t in enumerate(outer_indices):
+                    hist_p_units = float(np.sum(p_series[:t]))
+                    share_t = (hist_p_units + 1.0) / (cat_totals_before[t] + float(k_cat))
+                    f_i_t = max(0.0, cat_causal_forecasts[(cid, t)] * share_t)
+                    topdown_eval[offset] = f_i_t
 
-                sigma_c_t = cat_causal_sigmas[(cid, t)]
-                sigma_old_t = share_t * sigma_c_t
-                sigma_new_t = math.sqrt((share_t * sigma_c_t) ** 2 + f_i_t)
-                actual_t = float(p_series[t])
+                    sigma_c_t = cat_causal_sigmas[(cid, t)]
+                    sigma_old_t = share_t * sigma_c_t
+                    sigma_new_t = math.sqrt((share_t * sigma_c_t) ** 2 + f_i_t)
+                    actual_t = float(p_series[t])
 
-                cov_total_all += 1
-                if actual_t <= f_i_t + z_value * sigma_new_t + 1e-12:
-                    cov_new_all += 1
-                if actual_t <= f_i_t + z_value * sigma_old_t + 1e-12:
-                    cov_old_all += 1
-
-                if prod_total_before_start or float(np.sum(p_series)) > 0.0:
-                    cov_total_sold += 1
+                    cov_total_all += 1
                     if actual_t <= f_i_t + z_value * sigma_new_t + 1e-12:
-                        cov_new_sold += 1
+                        cov_new_all += 1
                     if actual_t <= f_i_t + z_value * sigma_old_t + 1e-12:
-                        cov_old_sold += 1
+                        cov_old_all += 1
 
-            prod_actuals.append(actual_eval)
-            prod_train_prefixes.append(p_series[: outer_indices[0]])
-            prod_preds["Direct Naive"].append(naive_eval)
-            prod_preds["Direct MA4"].append(ma4_eval)
-            prod_preds["Direct SES (causal alpha)"].append(ses_eval)
-            prod_preds["Direct Croston"].append(croston_eval)
-            prod_preds["Category Top-Down Disaggregation"].append(topdown_eval)
+                    if prod_total_before_start or float(np.sum(p_series)) > 0.0:
+                        cov_total_sold += 1
+                        if actual_t <= f_i_t + z_value * sigma_new_t + 1e-12:
+                            cov_new_sold += 1
+                        if actual_t <= f_i_t + z_value * sigma_old_t + 1e-12:
+                            cov_old_sold += 1
+
+                prod_actuals.append(actual_eval)
+                prod_train_prefixes.append(p_series[: outer_indices[0]])
+                prod_preds["Direct Naive"].append(naive_eval)
+                prod_preds["Direct MA4"].append(ma4_eval)
+                prod_preds["Direct SES (causal alpha)"].append(ses_eval)
+                prod_preds["Direct Croston"].append(croston_eval)
+                prod_preds["Category Top-Down Disaggregation"].append(topdown_eval)
 
             # Final production disaggregation across all complete weeks
             p_total = float(np.sum(p_series))

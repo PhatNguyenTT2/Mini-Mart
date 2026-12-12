@@ -338,7 +338,7 @@ def create_app(
         if cached is not None:
             return cached
         weekly = _get_weekly_sales(store_id, max_weeks)
-        bundle = forecast_catalog_demand(weekly)
+        bundle = forecast_catalog_demand(weekly, include_product_eval=False)
         cache.put(key, store_id, bundle)
         return bundle
 
