@@ -66,8 +66,8 @@ describe('InsightsService (Phase 3)', () => {
     apiClient.getStoreInventory.mockResolvedValue({
       success: true,
       data: [
-        { product_id: 10, total_on_hand: 2, total_on_shelf: 2 },
-        { product_id: 20, total_on_hand: 0, total_on_shelf: 0 }
+        { productId: '10', quantityOnHand: 2, quantityOnShelf: 2, quantityReserved: 0 },
+        { productId: '20', quantityOnHand: 0, quantityOnShelf: 0, quantityReserved: 0 }
       ]
     });
     apiClient.getActiveBatches.mockResolvedValue({

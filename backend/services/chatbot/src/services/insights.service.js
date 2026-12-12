@@ -34,9 +34,9 @@ class InsightsService {
         for (const row of inventoryRows) {
             const productId = Number(row.product_id ?? row.productId);
             if (!Number.isInteger(productId) || productId <= 0) continue;
-            const onHand = Number(row.total_on_hand ?? row.quantity_on_hand ?? 0);
-            const onShelf = Number(row.total_on_shelf ?? row.quantity_on_shelf ?? 0);
-            const reserved = Number(row.total_reserved ?? row.quantity_reserved ?? 0);
+            const onHand = Number(row.quantityOnHand ?? row.total_on_hand ?? row.quantity_on_hand ?? 0);
+            const onShelf = Number(row.quantityOnShelf ?? row.total_on_shelf ?? row.quantity_on_shelf ?? 0);
+            const reserved = Number(row.quantityReserved ?? row.total_reserved ?? row.quantity_reserved ?? 0);
             const currentStock = Math.max(0, onHand + onShelf);
             byProduct.set(productId, {
                 productId,
@@ -44,7 +44,7 @@ class InsightsService {
                 onShelf,
                 reserved,
                 currentStock,
-                baseReorderPoint: Number(row.reorder_point ?? 10)
+                baseReorderPoint: Number(row.reorderPoint ?? row.reorder_point ?? 10)
             });
         }
         return byProduct;
