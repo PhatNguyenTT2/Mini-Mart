@@ -1,5 +1,5 @@
 const { ValidationError, NotFoundError } = require('../../../../shared/common/errors');
-const { resolveIntent } = require('./intent.resolver');
+const { resolveIntent, detectRestrictedInsightIntent } = require('./intent.resolver');
 const { getPersonalizationContext, getCoPurchaseHint } = require('./context.helper');
 const ChatUtils = require('./chat.utils');
 const ReadHandler = require('./handlers/read.handler');
@@ -8,15 +8,17 @@ const OrderHandler = require('./handlers/order.handler');
 const PosHandler = require('./handlers/pos.handler');
 const ReportHandler = require('./handlers/report.handler');
 const EntityHandler = require('./handlers/entity.handler');
+const InsightHandler = require('./handlers/insight.handler');
 const logger = require('../../../../shared/common/logger');
 
 class ChatService {
-    constructor(chatRepo, hfClient, apiClient = null, ragService = null, copurchaseRepo = null) {
+    constructor(chatRepo, hfClient, apiClient = null, ragService = null, copurchaseRepo = null, options = {}) {
         this.chatRepo = chatRepo;
         this.hfClient = hfClient;
         this.apiClient = apiClient;
         this.ragService = ragService;
         this.copurchaseRepo = copurchaseRepo;
+        this.insightsService = options.insightsService || null;
 
         // Shared utilities (DI context)
         this.utils = new ChatUtils({ chatRepo, hfClient, apiClient, ragService, copurchaseRepo });
@@ -30,6 +32,7 @@ class ChatService {
         this.posHandler = new PosHandler(handlerCtx);
         this.reportHandler = new ReportHandler(handlerCtx);
         this.entityHandler = new EntityHandler(handlerCtx);
+        this.insightHandler = new InsightHandler(this.insightsService);
     }
 
     /** Hot-swap RAG service after background model loading */
@@ -144,13 +147,34 @@ class ChatService {
         }
 
         const userType = session.userType || session.user_type || 'customer';
-        const intentResult = resolveIntent(userMessage, userType);
+        const restrictedInsight = userType !== 'manager' ? detectRestrictedInsightIntent(userMessage) : null;
+        const intentResult = restrictedInsight
+            ? {
+                intent: 'INSIGHT_UNAUTHORIZED',
+                confidence: 'rbac_denied',
+                matchedKeyword: restrictedInsight,
+                description: 'Từ chối truy cập phân tích quản trị',
+                writeAction: false
+            }
+            : resolveIntent(userMessage, userType);
         logger.info({ sessionId, intent: intentResult.intent, keyword: intentResult.matchedKeyword }, 'Intent resolved');
 
         await this.chatRepo.addMessage(sessionId, 'user', userMessage, intentResult.intent);
 
         let response;
         switch (intentResult.intent) {
+            case 'INSIGHT_UNAUTHORIZED':
+                response = this.insightHandler.handleUnauthorized();
+                break;
+            case 'INSIGHT_REORDER':
+                response = await this.insightHandler.handleReorder(session);
+                break;
+            case 'INSIGHT_TRENDS':
+                response = await this.insightHandler.handleTrends(session);
+                break;
+            case 'INSIGHT_COMBO':
+                response = await this.insightHandler.handleCombos(session);
+                break;
             case 'CHECK_STOCK':
                 response = await this.readHandler.handleCheckStock(session, userMessage);
                 break;

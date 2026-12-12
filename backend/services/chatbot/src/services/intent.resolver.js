@@ -82,6 +82,24 @@ const INTENT_PATTERNS = {
         employeeOnly: true,
         description: 'Mở lịch sử đơn hàng POS (Nhân viên)'
     },
+    INSIGHT_REORDER: {
+        keywords: ['nên nhập thêm', 'nhập thêm gì', 'cần nhập hàng', 'cần nhập thêm', 'gợi ý nhập hàng', 'nên nhập gì', 'cần nhập gì', 'nhập hàng tuần', 'reorder'],
+        writeAction: false,
+        managerOnly: true,
+        description: 'Gợi ý nhập hàng theo dự báo nhu cầu & tồn an toàn (Manager)'
+    },
+    INSIGHT_TRENDS: {
+        keywords: ['xu hướng bán', 'xu hướng danh mục', 'bán chậm', 'hàng chậm bán', 'sắp hết hạn', 'cận date', 'tồn lâu', 'rủi ro tồn kho', 'tăng trưởng danh mục', 'xu hướng'],
+        writeAction: false,
+        managerOnly: true,
+        description: 'Xu hướng danh mục (Holm), hàng bán chậm & lô sắp hết hạn (Manager)'
+    },
+    INSIGHT_COMBO: {
+        keywords: ['tạo combo', 'gợi ý combo', 'nên tạo combo', 'combo khuyến mãi', 'ghép combo', 'mua cùng nhau', 'bán kèm'],
+        writeAction: false,
+        managerOnly: true,
+        description: 'Gợi ý ghép combo khuyến mãi từ đơn hàng organic (Manager)'
+    },
     MANAGE_BATCH_DISCOUNT: {
         keywords: ['giảm giá', 'chiết khấu', 'sale', 'hạ giá', 'set giảm giá', 'discount', 'áp dụng giảm giá'],
         writeAction: true,
@@ -279,6 +297,25 @@ function resolveIntent(message, userType = 'customer') {
     };
 }
 
+const RESTRICTED_INSIGHT_INTENTS = ['INSIGHT_REORDER', 'INSIGHT_TRENDS', 'INSIGHT_COMBO'];
+
+function detectRestrictedInsightIntent(message) {
+    if (!message || typeof message !== 'string') return null;
+    const normalizedMsg = message.toLowerCase().trim();
+    if (!normalizedMsg) return null;
+
+    for (const intentName of RESTRICTED_INSIGHT_INTENTS) {
+        const config = INTENT_PATTERNS[intentName];
+        if (!config) continue;
+        for (const keyword of config.keywords) {
+            if (normalizedMsg.includes(keyword)) {
+                return intentName;
+            }
+        }
+    }
+    return null;
+}
+
 function getAllIntents() {
     return Object.entries(INTENT_PATTERNS).map(([key, val]) => ({
         intent: key,
@@ -289,4 +326,4 @@ function getAllIntents() {
     }));
 }
 
-module.exports = { resolveIntent, getAllIntents, INTENT_PATTERNS };
+module.exports = { resolveIntent, detectRestrictedInsightIntent, getAllIntents, INTENT_PATTERNS };

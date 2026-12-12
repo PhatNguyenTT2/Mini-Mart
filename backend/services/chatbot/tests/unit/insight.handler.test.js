@@ -1,0 +1,115 @@
+jest.mock('../../../../shared/common/logger', () => ({
+  debug: jest.fn(),
+  info: jest.fn(),
+  warn: jest.fn(),
+  error: jest.fn()
+}));
+
+const ChatService = require('../../src/services/chat.service');
+const InsightHandler = require('../../src/services/handlers/insight.handler');
+
+describe('InsightHandler & ChatService RBAC routing', () => {
+  function makeMockInsightsService() {
+    return {
+      getReorderSuggestions: jest.fn().mockResolvedValue({
+        asOfSales: '2026-12-03',
+        asOfInventory: '2026-12-12',
+        summary: { outOfStockCount: 2, lowStockCount: 5 },
+        items: Array.from({ length: 8 }, (_, idx) => ({
+          productId: 100 + idx,
+          productName: `San pham ${idx + 1}`,
+          status: idx < 2 ? 'out_of_stock' : 'low_stock',
+          currentStock: idx < 2 ? 0 : idx,
+          reorderPoint: 20,
+          needToOrder: 20 - (idx < 2 ? 0 : idx),
+          estimatedCost: 100000
+        }))
+      }),
+      getTrendsAndRisks: jest.fn().mockResolvedValue({
+        asOfSales: '2026-12-03',
+        asOfInventory: '2026-12-12',
+        summary: { expiringBatchCount: 1, slowMoverCount: 1 },
+        categories: [
+          { categoryName: 'Rau la', pctChange: 0.05, pHolm: 1.0, trend: 'stable' }
+        ],
+        expiringBatches: [
+          { batchId: 91, productName: 'Sua tuoi', daysToExpiry: 4, recommendedDiscount: 30 }
+        ],
+        slowMovers: [
+          { productName: 'Gia vi A', currentStock: 80, stockValue: 500000 }
+        ]
+      }),
+      getComboSuggestions: jest.fn().mockResolvedValue({
+        asOfSales: '2026-12-03',
+        combos: Array.from({ length: 6 }, (_, idx) => ({
+          productA: { productName: `SP A${idx}` },
+          productB: { productName: `SP B${idx}` },
+          coCount: 25 - idx,
+          lift: 2.1,
+          comboPrice: 45000,
+          discountPct: 5
+        }))
+      })
+    };
+  }
+
+  test('renders <= 5 rows and internal /reports/insights?tab=... links for managers', async () => {
+    const svc = makeMockInsightsService();
+    const handler = new InsightHandler(svc);
+    const session = { store_id: 1, user_type: 'manager' };
+
+    const reorder = await handler.handleReorder(session);
+    expect(reorder.content).toContain('/reports/insights?tab=reorder');
+    expect(reorder.content).toContain('2026-12-03');
+    expect(reorder.content).toContain('2026-12-12');
+    expect(reorder.content).toContain('5. **San pham 5**');
+    expect(reorder.content).not.toContain('6. **San pham 6**');
+
+    const trends = await handler.handleTrends(session);
+    expect(trends.content).toContain('/reports/insights?tab=trends');
+    expect(trends.content).toContain('Không có danh mục nào thay đổi có ý nghĩa thống kê');
+    expect(trends.content).toContain('Lô #91');
+
+    const combos = await handler.handleCombos(session);
+    expect(combos.content).toContain('/reports/insights?tab=combos');
+    expect(combos.content).toContain('5. **SP A4 + SP B4**');
+    expect(combos.content).not.toContain('6. **SP A5');
+  });
+
+  test('denies customer/employee insight queries cleanly without calling insightsService', async () => {
+    const mockChatRepo = {
+      findSessionById: jest.fn().mockResolvedValue({
+        id: 'sess-1',
+        user_id: 601,
+        user_type: 'customer',
+        store_id: 1,
+        is_active: true,
+        metadata: {}
+      }),
+      addMessage: jest.fn().mockResolvedValue({}),
+      updateSessionMetadata: jest.fn().mockResolvedValue({})
+    };
+    const mockInsights = makeMockInsightsService();
+    const chatService = new ChatService(mockChatRepo, {}, {}, {}, {}, { insightsService: mockInsights });
+    // Bypass NODE_ENV !== 'test' rag guard cleanly when running
+    const res = await chatService.sendMessage('sess-1', 'Tuần này nên nhập thêm gì?');
+
+    expect(res.intent).toBe('INSIGHT_UNAUTHORIZED');
+    expect(res.reply).toContain('Quản lý cửa hàng');
+    expect(mockInsights.getReorderSuggestions).not.toHaveBeenCalled();
+
+    // Verify manager routes directly to INSIGHT_REORDER
+    mockChatRepo.findSessionById.mockResolvedValue({
+      id: 'sess-mgr',
+      user_id: 2,
+      user_type: 'manager',
+      store_id: 1,
+      is_active: true,
+      metadata: {}
+    });
+    const mgrRes = await chatService.sendMessage('sess-mgr', 'Tuần này nên nhập thêm gì?');
+    expect(mgrRes.intent).toBe('INSIGHT_REORDER');
+    expect(mgrRes.reply).toContain('/reports/insights?tab=reorder');
+    expect(mockInsights.getReorderSuggestions).toHaveBeenCalledWith(1, { limit: 5 });
+  });
+});

@@ -1,4 +1,9 @@
-const { resolveIntent, getAllIntents, INTENT_PATTERNS } = require('../../src/services/intent.resolver');
+const {
+    resolveIntent,
+    detectRestrictedInsightIntent,
+    getAllIntents,
+    INTENT_PATTERNS
+} = require('../../src/services/intent.resolver');
 
 describe('Intent Resolver', () => {
     describe('resolveIntent', () => {
@@ -100,6 +105,23 @@ describe('Intent Resolver', () => {
         it('should not resolve "bán chạy" reporting queries to POS_ADD_ITEM for manager', () => {
             const result = resolveIntent('Sản phẩm nào bán chạy nhất tháng này?', 'manager');
             expect(result.intent).toBe('REPORT_TOP_PRODUCTS');
+        });
+
+        it('should resolve INSIGHT_REORDER, INSIGHT_TRENDS, INSIGHT_COMBO for manager only', () => {
+            expect(resolveIntent('Tuần này nên nhập thêm gì?', 'manager').intent).toBe('INSIGHT_REORDER');
+            expect(resolveIntent('Sản phẩm nào bán chậm và sắp hết hạn?', 'manager').intent).toBe('INSIGHT_TRENDS');
+            expect(resolveIntent('Nên tạo combo khuyến mãi nào?', 'manager').intent).toBe('INSIGHT_COMBO');
+
+            // Customer & employee cannot resolve manager insight intents
+            expect(resolveIntent('Tuần này nên nhập thêm gì?', 'customer').intent).not.toBe('INSIGHT_REORDER');
+            expect(resolveIntent('Sản phẩm nào bán chậm và sắp hết hạn?', 'employee').intent).not.toBe('INSIGHT_TRENDS');
+            expect(resolveIntent('Nên tạo combo khuyến mãi nào?', 'customer').intent).not.toBe('INSIGHT_COMBO');
+
+            // detectRestrictedInsightIntent flags them for explicit RBAC denial
+            expect(detectRestrictedInsightIntent('Tuần này nên nhập thêm gì?')).toBe('INSIGHT_REORDER');
+            expect(detectRestrictedInsightIntent('Sản phẩm nào bán chậm và sắp hết hạn?')).toBe('INSIGHT_TRENDS');
+            expect(detectRestrictedInsightIntent('Nên tạo combo khuyến mãi nào?')).toBe('INSIGHT_COMBO');
+            expect(detectRestrictedInsightIntent('Coca giá bao nhiêu?')).toBeNull();
         });
     });
 
