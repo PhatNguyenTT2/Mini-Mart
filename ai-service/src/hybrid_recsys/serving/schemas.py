@@ -109,3 +109,115 @@ class ModelCardResponse(BaseModel):
     num_users: int
     rule_weight_lambda: float
     offline_metrics: dict[str, Any] | None = None
+
+
+class WindowMetaResponse(BaseModel):
+    as_of_sales: str
+    first_complete_week: str
+    last_complete_week: str
+    complete_weeks: list[str]
+    dropped_weeks: list[str]
+    organic_orders: int
+    excluded_trap_orders: int
+    source_note: str
+
+
+class CategoryForecastItem(BaseModel):
+    category_id: int
+    category_name: str
+    selected_method: str
+    forecast_weekly: float
+    forecast_2w: float
+    sigma_weekly: float
+    backtest_wape: float | None = None
+    naive_backtest_wape: float | None = None
+    beats_or_ties_naive: bool
+    history_weekly: list[float]
+
+
+class InsightsForecastResponse(BaseModel):
+    store_id: int
+    max_weeks: int
+    window_meta: WindowMetaResponse
+    eval_horizon: int
+    eval_week_labels: list[str]
+    categories_beating_naive: int
+    categories_worse_than_naive: int
+    category_forecasts: list[CategoryForecastItem]
+
+
+class CategoryTrendItem(BaseModel):
+    category_id: int
+    category_name: str
+    last_4w_units: int
+    prev_4w_units: int
+    pct_change: float
+    p_value: float
+    p_holm: float
+    trend: Literal["rising", "declining", "stable"]
+    history_weekly: list[int]
+
+
+class InsightsTrendsResponse(BaseModel):
+    store_id: int
+    max_weeks: int
+    window_meta: WindowMetaResponse
+    recent_weeks: list[str]
+    prior_weeks: list[str]
+    rising_count: int
+    declining_count: int
+    stable_count: int
+    categories: list[CategoryTrendItem]
+
+
+class ReorderInputItem(BaseModel):
+    product_id: int
+    product_name: str
+    category_id: int
+    category_name: str
+    unit_price: float
+    category_share: float
+    forecast_weekly: float
+    forecast_2w: float
+    sigma_weekly: float
+    sigma_daily: float
+    avg_daily_demand: float
+    units_last_8w: int
+    selected_method: str
+
+
+class InsightsReorderInputsResponse(BaseModel):
+    store_id: int
+    max_weeks: int
+    lead_time_days: int
+    window_meta: WindowMetaResponse
+    products: list[ReorderInputItem]
+
+
+class OrganicComboPairItem(BaseModel):
+    product_a_id: int
+    product_a_name: str
+    category_a_id: int
+    category_a_name: str
+    unit_price_a: float
+    product_b_id: int
+    product_b_name: str
+    category_b_id: int
+    category_b_name: str
+    unit_price_b: float
+    co_count: int
+    count_a: int
+    count_b: int
+    support: float
+    confidence_a_to_b: float
+    confidence_b_to_a: float
+    max_confidence: float
+    lift: float
+
+
+class InsightsCombosResponse(BaseModel):
+    store_id: int
+    window_meta: WindowMetaResponse
+    total_organic_orders: int
+    qualifying_pairs: int
+    pairs: list[OrganicComboPairItem]

@@ -69,6 +69,18 @@ class WindowMeta:
     excluded_trap_orders: int
     source_note: str
 
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "as_of_sales": self.as_of_sales,
+            "first_complete_week": self.first_complete_week,
+            "last_complete_week": self.last_complete_week,
+            "complete_weeks": list(self.complete_weeks),
+            "dropped_weeks": list(self.dropped_weeks),
+            "organic_orders": self.organic_orders,
+            "excluded_trap_orders": self.excluded_trap_orders,
+            "source_note": self.source_note,
+        }
+
 
 @dataclass(frozen=True)
 class WeeklySalesData:
