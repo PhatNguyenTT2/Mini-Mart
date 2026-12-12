@@ -22,14 +22,20 @@ from hybrid_recsys.serving.metrics import (
     HISTORY_SOURCE,
     INFERENCE_SECONDS,
     READY,
+    RELATED_REQUESTS,
+    RELATED_SECONDS,
     REQUESTS,
 )
 from hybrid_recsys.serving.runtime import HybridRuntime
 from hybrid_recsys.serving.schemas import (
+    BoughtTogetherItem,
     HealthResponse,
     ProductRanking,
     RecommendRequest,
     RecommendResponse,
+    RelatedRequest,
+    RelatedResponse,
+    SimilarItem,
 )
 
 logger = logging.getLogger(__name__)
@@ -154,6 +160,51 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             bundle_id=runtime.bundle_id,
             history_source=history.source,
             fallback_items=list(result.fallback_items),
+        )
+
+    @application.post("/related", response_model=RelatedResponse)
+    def related(request: RelatedRequest) -> RelatedResponse:
+        runtime = cast(HybridRuntime | None, application.state.runtime)
+        if runtime is None:
+            RELATED_REQUESTS.labels(status="unavailable").inc()
+            raise HTTPException(status_code=503, detail="model bundle is not ready")
+        started = time.perf_counter()
+        in_catalog = (
+            request.store_id == runtime.store_id and request.product_id in runtime.item_index
+        )
+        if not in_catalog:
+            elapsed = time.perf_counter() - started
+            RELATED_SECONDS.observe(elapsed)
+            RELATED_REQUESTS.labels(status="ok").inc()
+            return RelatedResponse(
+                bought_together=[],
+                similar=[],
+                in_catalog=False,
+                bundle_id=runtime.bundle_id,
+                inference_ms=round(elapsed * 1000, 3),
+            )
+        allowed = (
+            set(request.candidate_product_ids)
+            if request.candidate_product_ids is not None
+            else None
+        )
+        bought_together = [
+            BoughtTogetherItem(product_id=pid, confidence=conf)
+            for pid, conf in runtime.rules_for(request.product_id, allowed=allowed)[: request.k]
+        ]
+        similar = [
+            SimilarItem(product_id=pid, similarity=sim)
+            for pid, sim in runtime.similar_items(request.product_id, request.k, allowed=allowed)
+        ]
+        elapsed = time.perf_counter() - started
+        RELATED_SECONDS.observe(elapsed)
+        RELATED_REQUESTS.labels(status="ok").inc()
+        return RelatedResponse(
+            bought_together=bought_together,
+            similar=similar,
+            in_catalog=True,
+            bundle_id=runtime.bundle_id,
+            inference_ms=round(elapsed * 1000, 3),
         )
 
     @application.get("/metrics")

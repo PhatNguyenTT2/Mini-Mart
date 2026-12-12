@@ -95,6 +95,71 @@ class HybridRuntime:
                 np.add.at(result, a.rule_candidates[first:last], a.rule_confidences[first:last])
         return result
 
+    def rules_for(
+        self, product_id: int, *, allowed: set[int] | None = None
+    ) -> list[tuple[int, float]]:
+        """Return co-purchase rule targets for ``product_id`` sorted by confidence desc."""
+        index = self.item_index.get(product_id)
+        if index is None:
+            return []
+        a = self.arrays
+        first, last = int(a.rule_offsets[index]), int(a.rule_offsets[index + 1])
+        if first >= last:
+            return []
+        items: list[tuple[int, float]] = []
+        for cand_idx, conf in zip(
+            a.rule_candidates[first:last], a.rule_confidences[first:last], strict=True
+        ):
+            raw_id = int(a.raw_item_ids[int(cand_idx)])
+            score = float(conf)
+            if raw_id == product_id or score <= 0.0:
+                continue
+            if allowed is not None and raw_id not in allowed:
+                continue
+            items.append((raw_id, score))
+        items.sort(key=lambda row: (-row[1], row[0]))
+        return items
+
+    def similar_items(
+        self, product_id: int, k: int, allowed: set[int] | None = None
+    ) -> list[tuple[int, float]]:
+        """Return top-k cosine neighbors of ``product_id`` using L2-normalized item vectors."""
+        if k <= 0:
+            return []
+        index = self.item_index.get(product_id)
+        if index is None:
+            return []
+        sims = np.clip(self._items64 @ self._items64[index], -1.0, 1.0)
+        if allowed is None:
+            pool_dense = np.arange(len(self.arrays.raw_item_ids), dtype=np.int64)
+            pool_dense = pool_dense[pool_dense != index]
+        else:
+            pool_dense = np.asarray(
+                sorted(
+                    {
+                        self.item_index[p]
+                        for p in allowed
+                        if p in self.item_index and p != product_id
+                    }
+                ),
+                dtype=np.int64,
+            )
+        if pool_dense.size == 0:
+            return []
+        pool_sims = sims[pool_dense]
+        if pool_dense.size > k:
+            kth_idx = int(np.argpartition(-pool_sims, k - 1)[k - 1])
+            kth_val = float(pool_sims[kth_idx])
+            mask = pool_sims >= kth_val
+            pool_dense = pool_dense[mask]
+            pool_sims = pool_sims[mask]
+        ranked = [
+            (int(self.arrays.raw_item_ids[int(dense_idx)]), float(sim))
+            for dense_idx, sim in zip(pool_dense, pool_sims, strict=True)
+        ]
+        ranked.sort(key=lambda row: (-row[1], row[0]))
+        return ranked[:k]
+
     def score(
         self,
         user_id: int | None,

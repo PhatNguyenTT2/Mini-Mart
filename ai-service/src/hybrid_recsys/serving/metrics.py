@@ -16,3 +16,9 @@ CANDIDATE_COUNT = Histogram(
 HISTORY_SOURCE = Counter("ai_history_source_total", "Where user history came from", ["source"])
 FALLBACK_ITEMS = Counter("ai_fallback_items_total", "Candidates outside the bundle catalog")
 READY = Gauge("ai_model_ready", "Whether a verified model bundle is loaded")
+RELATED_REQUESTS = Counter("ai_related_requests_total", "Related item requests", ["status"])
+RELATED_SECONDS = Histogram(
+    "ai_related_seconds",
+    "Scoring latency inside /related",
+    buckets=(0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1),
+)

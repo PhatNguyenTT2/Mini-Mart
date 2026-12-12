@@ -51,3 +51,35 @@ class HealthResponse(BaseModel):
     ready: bool
     model_version: str | None = None
     bundle_id: str | None = None
+
+
+class RelatedRequest(BaseModel):
+    store_id: int = Field(gt=0)
+    product_id: int = Field(gt=0)
+    k: int = Field(default=10, ge=1, le=50)
+    candidate_product_ids: list[int] | None = Field(default=None, max_length=5000)
+
+    @field_validator("candidate_product_ids")
+    @classmethod
+    def validate_related_candidates(cls, values: list[int] | None) -> list[int] | None:
+        if values is not None and any(value <= 0 for value in values):
+            raise ValueError("candidate IDs must be positive")
+        return values
+
+
+class BoughtTogetherItem(BaseModel):
+    product_id: int
+    confidence: float
+
+
+class SimilarItem(BaseModel):
+    product_id: int
+    similarity: float
+
+
+class RelatedResponse(BaseModel):
+    bought_together: list[BoughtTogetherItem]
+    similar: list[SimilarItem]
+    in_catalog: bool
+    bundle_id: str
+    inference_ms: float = Field(ge=0)
