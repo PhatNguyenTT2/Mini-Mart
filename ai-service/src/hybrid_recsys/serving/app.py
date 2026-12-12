@@ -409,6 +409,7 @@ def create_app(
                     last_4w_units=item.last_4w_units,
                     prev_4w_units=item.prev_4w_units,
                     pct_change=item.pct_change,
+                    trend_note=item.trend_note,
                     p_value=item.p_value,
                     p_holm=item.p_holm,
                     trend=cast(Literal["rising", "declining", "stable"], item.trend),

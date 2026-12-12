@@ -574,7 +574,9 @@ export const StoreInsights = () => {
                     <td className="px-4 py-2.5 text-right">{cat.prev4wUnits}</td>
                     <td className="px-4 py-2.5 text-right">{cat.last4wUnits}</td>
                     <td className="px-4 py-2.5 text-right font-mono">
-                      {(cat.pctChange >= 0 ? '+' : '') + (cat.pctChange * 100).toFixed(1)}%
+                      {cat.trendNote === 'new' || cat.pctChange === null || cat.pctChange === undefined
+                        ? `Mới xuất hiện (0 → ${cat.last4wUnits})`
+                        : `${cat.pctChange >= 0 ? '+' : ''}${(cat.pctChange * 100).toFixed(1)}%`}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono text-gray-600">{formatPValue(cat.pValue)}</td>
                     <td className="px-4 py-2.5 text-right font-mono font-medium text-gray-900">{formatPValue(cat.pHolm)}</td>
@@ -599,6 +601,9 @@ export const StoreInsights = () => {
                 ))}
               </tbody>
             </table>
+            <div className="px-4 py-2.5 bg-gray-50 border-t border-gray-200 text-xs text-gray-600">
+              Ghi chú: Dữ liệu benchmark luân phiên danh mục theo tuần nên nhiều danh mục chuyển 0 ↔ N.
+            </div>
           </div>
 
           {/* Expiring Batches (T5 anchored at asOfInventory + T6 per-batch discount) */}

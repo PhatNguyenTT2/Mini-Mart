@@ -152,7 +152,8 @@ class CategoryTrendItem(BaseModel):
     category_name: str
     last_4w_units: int
     prev_4w_units: int
-    pct_change: float
+    pct_change: float | None = None
+    trend_note: str | None = None
     p_value: float
     p_holm: float
     trend: Literal["rising", "declining", "stable"]

@@ -115,10 +115,23 @@ describe('InsightsService (Phase 3)', () => {
           last_4w_units: 100,
           prev_4w_units: 95,
           pct_change: 0.0526,
+          trend_note: null,
           p_value: 0.72,
           p_holm: 1.0,
           trend: 'stable',
           history_weekly: [25, 25, 24, 26]
+        },
+        {
+          category_id: 2,
+          category_name: 'Trai cay',
+          last_4w_units: 500,
+          prev_4w_units: 0,
+          pct_change: null,
+          trend_note: 'new',
+          p_value: 1e-12,
+          p_holm: 2e-12,
+          trend: 'rising',
+          history_weekly: [0, 0, 0, 500]
         }
       ]
     });
@@ -168,6 +181,8 @@ describe('InsightsService (Phase 3)', () => {
     expect(data.asOfInventory).toBe('2026-12-12');
     expect(data.summary.hasSignificantTrends).toBe(false);
     expect(data.categories[0].pHolm).toBe(1.0);
+    expect(data.categories[1].pctChange).toBeNull();
+    expect(data.categories[1].trendNote).toBe('new');
     // Slow movers sorted descending by tied-up stock value
     expect(data.slowMovers.map((m) => m.productId)).toEqual([101, 102]);
     expect(data.slowMovers[0].stockValue).toBe(50 * 40000);

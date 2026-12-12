@@ -16,7 +16,8 @@ class CategoryTrendResult:
     category_name: str
     last_4w_units: int
     prev_4w_units: int
-    pct_change: float
+    pct_change: float | None
+    trend_note: str | None
     p_value: float
     p_holm: float
     trend: str
@@ -88,10 +89,12 @@ def analyze_category_trends(
         series = weekly.category_matrix[c_idx]
         last_4w = round(float(series[recent_slice].sum()))
         prev_4w = round(float(series[prior_slice].sum()))
+        trend_note: str | None = None
         if prev_4w > 0:
-            pct_change = float((last_4w - prev_4w) / prev_4w)
+            pct_change: float | None = float((last_4w - prev_4w) / prev_4w)
         elif last_4w > 0:
-            pct_change = 1.0
+            pct_change = None
+            trend_note = "new"
         else:
             pct_change = 0.0
 
@@ -105,6 +108,7 @@ def analyze_category_trends(
                 "last_4w_units": last_4w,
                 "prev_4w_units": prev_4w,
                 "pct_change": pct_change,
+                "trend_note": trend_note,
                 "p_value": p_val,
                 "history_weekly": tuple(round(float(v)) for v in series),
             }
@@ -120,11 +124,12 @@ def analyze_category_trends(
     for row in raw_rows:
         cid = int(row["category_id"])
         p_holm = float(adjusted_p.get(str(cid), 1.0))
-        pct = float(row["pct_change"])
-        if p_holm < alpha and pct >= min_pct_change:
+        pct = row["pct_change"]
+        note = row["trend_note"]
+        if p_holm < alpha and (note == "new" or (pct is not None and pct >= min_pct_change)):
             trend = "rising"
             rising_count += 1
-        elif p_holm < alpha and pct <= -min_pct_change:
+        elif p_holm < alpha and pct is not None and pct <= -min_pct_change:
             trend = "declining"
             declining_count += 1
         else:
@@ -138,6 +143,7 @@ def analyze_category_trends(
                 last_4w_units=int(row["last_4w_units"]),
                 prev_4w_units=int(row["prev_4w_units"]),
                 pct_change=pct,
+                trend_note=note,
                 p_value=float(row["p_value"]),
                 p_holm=p_holm,
                 trend=trend,
@@ -151,7 +157,7 @@ def analyze_category_trends(
         key=lambda item: (
             trend_priority[item.trend],
             item.p_holm,
-            -abs(item.pct_change),
+            -(abs(item.pct_change) if item.pct_change is not None else float("inf")),
             -(item.last_4w_units + item.prev_4w_units),
             item.category_id,
         )

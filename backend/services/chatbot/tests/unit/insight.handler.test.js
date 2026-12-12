@@ -30,7 +30,7 @@ describe('InsightHandler & ChatService RBAC routing', () => {
         asOfInventory: '2026-12-12',
         summary: { expiringBatchCount: 1, slowMoverCount: 1 },
         categories: [
-          { categoryName: 'Rau la', pctChange: 0.05, pHolm: 1.0, trend: 'stable' }
+          { categoryName: 'Rau la', last4wUnits: 100, prev4wUnits: 95, pctChange: 0.05, trendNote: null, pHolm: 1.0, trend: 'stable' }
         ],
         expiringBatches: [
           { batchId: 91, productName: 'Sua tuoi', daysToExpiry: 4, recommendedDiscount: 30 }
@@ -74,6 +74,21 @@ describe('InsightHandler & ChatService RBAC routing', () => {
     expect(combos.content).toContain('/reports/insights?tab=combos');
     expect(combos.content).toContain('5. **SP A4 + SP B4**');
     expect(combos.content).not.toContain('6. **SP A5');
+
+    // G4: zero prior-window category renders "Mới xuất hiện (0 -> N)" rather than "+100.0%"
+    svc.getTrendsAndRisks.mockResolvedValueOnce({
+      asOfSales: '2026-12-03',
+      asOfInventory: '2026-12-12',
+      summary: { expiringBatchCount: 0, slowMoverCount: 0 },
+      categories: [
+        { categoryName: 'Trai cay', last4wUnits: 500, prev4wUnits: 0, pctChange: null, trendNote: 'new', pHolm: 0.001, trend: 'rising' }
+      ],
+      expiringBatches: [],
+      slowMovers: []
+    });
+    const newCatTrends = await handler.handleTrends(session);
+    expect(newCatTrends.content).toContain('Mới xuất hiện (0 → 500)');
+    expect(newCatTrends.content).not.toContain('+100.0%');
   });
 
   test('denies customer/employee insight queries cleanly without calling insightsService', async () => {

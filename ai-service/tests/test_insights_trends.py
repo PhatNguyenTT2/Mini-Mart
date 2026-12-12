@@ -113,3 +113,24 @@ def test_detects_rising_and_declining_only_when_holm_and_effect_size_hold() -> N
     assert trends.rising_count == 1
     assert trends.declining_count == 1
     assert trends.stable_count == 1
+
+
+def test_g4_zero_prior_window_sets_pct_change_none_and_new_note() -> None:
+    series_map = {
+        1: [10, 10, 10, 10, 0, 0, 0, 0, 100, 100, 100, 100],
+        2: [10, 10, 10, 10, 0, 0, 0, 0, 0, 0, 0, 0],
+    }
+    weekly = build_weekly_matrix(_weekly_snapshot(series_map), max_weeks=26)
+    trends = analyze_category_trends(weekly)
+    by_id = {row.category_id: row for row in trends.categories}
+
+    assert by_id[1].prev_4w_units == 0
+    assert by_id[1].last_4w_units == 400
+    assert by_id[1].pct_change is None
+    assert by_id[1].trend_note == "new"
+    assert by_id[1].p_holm < 0.05
+    assert by_id[1].trend == "rising"
+
+    assert by_id[2].pct_change == 0.0
+    assert by_id[2].trend_note is None
+    assert by_id[2].trend == "stable"

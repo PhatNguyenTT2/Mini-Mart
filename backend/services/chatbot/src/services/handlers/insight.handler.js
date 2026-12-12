@@ -104,7 +104,12 @@ class InsightHandler {
                 sections.push('• **Xu hướng danh mục (Holm):** Không có danh mục nào thay đổi có ý nghĩa thống kê trong 4 tuần gần nhất.');
             } else {
                 const trendList = significant
-                    .map((c) => `${c.categoryName} (${c.pctChange >= 0 ? '+' : ''}${(c.pctChange * 100).toFixed(1)}%, p_holm=${c.pHolm.toFixed(3)})`)
+                    .map((c) => {
+                        const changeLabel = (c.trendNote === 'new' || c.pctChange === null || c.pctChange === undefined)
+                            ? `Mới xuất hiện (0 → ${c.last4wUnits})`
+                            : `${c.pctChange >= 0 ? '+' : ''}${(c.pctChange * 100).toFixed(1)}%`;
+                        return `${c.categoryName} (${changeLabel}, p_holm=${c.pHolm.toFixed(3)})`;
+                    })
                     .join('; ');
                 sections.push(`• **Danh mục biến động:** ${trendList}`);
             }
