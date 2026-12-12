@@ -426,12 +426,14 @@ export default function Cart() {
                 </div>
               }>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                  {upsellItems.map(item => (
+                  {upsellItems.map((item, idx) => (
                     <ProductCard
                       key={item.id}
                       product={item}
                       trackingSource={item.source || 'hybrid_ai'}
                       surface="cart"
+                      requestId={item.requestId || null}
+                      position={idx + 1}
                       reason={item.reason}
                       reasonProductName={item.reasonProductName}
                       onAddToCart={(p) => {

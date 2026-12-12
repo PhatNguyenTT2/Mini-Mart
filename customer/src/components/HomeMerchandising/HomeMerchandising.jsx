@@ -122,6 +122,7 @@ export default function HomeMerchandising() {
     })
       .then(async res => {
         if (cancelled) return;
+        const requestId = res?.data?.data?.requestId || null;
         const matched = (res?.data?.data?.items || [])
           .filter(item => byId.has(Number(item.productId)))
           .slice(0, 5);
@@ -149,7 +150,8 @@ export default function HomeMerchandising() {
             topSource: item.source,
             reason: item.reason || null,
             reasonProductId: item.reasonProductId || null,
-            reasonProductName
+            reasonProductName,
+            requestId
           };
         });
         if (!cancelled) setRecommended(hydrated);
@@ -643,7 +645,7 @@ export default function HomeMerchandising() {
             </div>
           }>
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-              {recommended.map((product) => (
+              {recommended.map((product, index) => (
                   <ProductCard
                     key={product.id}
                     product={product}
@@ -652,6 +654,8 @@ export default function HomeMerchandising() {
                     reason={product.reason}
                     reasonProductName={product.reasonProductName}
                     surface="home"
+                    requestId={product.requestId || null}
+                    position={index + 1}
                   />
                 ))}
             </div>

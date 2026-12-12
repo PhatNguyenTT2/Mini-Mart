@@ -30,7 +30,7 @@ export const CartDrawer = () => {
     limit: 4
   });
 
-  const handleQuickAddUpsell = (item) => {
+  const handleQuickAddUpsell = (item, idx) => {
     const unitPrice = Number(item.unitPrice) || 0;
     const discountPct = Number(item.discountPercentage) || 0;
     const finalPrice = discountPct > 0 ? unitPrice * (1 - discountPct / 100) : unitPrice;
@@ -44,7 +44,11 @@ export const CartDrawer = () => {
     }, 1);
     keepCartOpen();
     if (selectedStore?.id) {
-      chatFeedbackService.trackAddToCart(item.id, selectedStore.id, item.source || 'hybrid_ai');
+      chatFeedbackService.trackAddToCart(item.id, selectedStore.id, item.source || 'hybrid_ai', {
+        surface: 'cart',
+        requestId: item.requestId || null,
+        position: idx + 1
+      });
     }
   };
 
@@ -225,19 +229,37 @@ export const CartDrawer = () => {
                               </div>
                             ) : (
                               <div className="space-y-2.5">
-                                {upsellItems.map(item => {
+                                {upsellItems.map((item, idx) => {
                                   const reasonText = formatRecommendationReason(item.reason, item.reasonProductName);
                                   const unitPrice = Number(item.unitPrice) || 0;
                                   const discountPct = Number(item.discountPercentage) || 0;
                                   const finalPrice = discountPct > 0 ? unitPrice * (1 - discountPct / 100) : unitPrice;
+                                  const linkParams = new URLSearchParams({
+                                    ref: 'chat',
+                                    src: item.source || 'hybrid_ai',
+                                    surface: 'cart',
+                                    pos: String(idx + 1)
+                                  });
+                                  if (item.requestId) linkParams.set('rid', item.requestId);
+                                  const detailUrl = `/product/${item.id}?${linkParams.toString()}`;
+                                  const handleUpsellClick = () => {
+                                    if (selectedStore?.id) {
+                                      chatFeedbackService.trackClick(item.id, selectedStore.id, item.source || 'hybrid_ai', {
+                                        surface: 'cart',
+                                        requestId: item.requestId || null,
+                                        position: idx + 1
+                                      });
+                                    }
+                                    setIsCartOpen(false);
+                                  };
                                   return (
                                     <div
                                       key={item.id}
                                       className="flex items-center gap-2.5 p-2 rounded-xl border border-gray-100 bg-gray-50/60 hover:border-emerald-200 transition-colors"
                                     >
                                       <Link
-                                        to={`/product/${item.id}?ref=chat&src=${encodeURIComponent(item.source || 'hybrid_ai')}&surface=cart`}
-                                        onClick={() => setIsCartOpen(false)}
+                                        to={detailUrl}
+                                        onClick={handleUpsellClick}
                                         className="w-11 h-11 flex-shrink-0 rounded-lg bg-white border border-gray-100 flex items-center justify-center overflow-hidden"
                                       >
                                         {item.image ? (
@@ -265,8 +287,8 @@ export const CartDrawer = () => {
                                           <p className="text-[10px] font-medium text-emerald-700 truncate">{reasonText}</p>
                                         )}
                                         <Link
-                                          to={`/product/${item.id}?ref=chat&src=${encodeURIComponent(item.source || 'hybrid_ai')}&surface=cart`}
-                                          onClick={() => setIsCartOpen(false)}
+                                          to={detailUrl}
+                                          onClick={handleUpsellClick}
                                           className="text-xs font-semibold text-gray-800 hover:text-emerald-600 line-clamp-1"
                                         >
                                           {item.name}
@@ -275,7 +297,7 @@ export const CartDrawer = () => {
                                       </div>
                                       <button
                                         type="button"
-                                        onClick={() => handleQuickAddUpsell(item)}
+                                        onClick={() => handleQuickAddUpsell(item, idx)}
                                         className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white text-xs font-semibold border border-emerald-200 transition-colors flex-shrink-0"
                                       >
                                         <Plus className="w-3.5 h-3.5" />

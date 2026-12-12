@@ -18,7 +18,13 @@ const SOURCE_COLORS = {
 /**
  * ChatProductCard — Product card inside chatbot (Customer Edition)
  */
-export const ChatProductCard = ({ product, reason = null, reasonProductName = null }) => {
+export const ChatProductCard = ({
+  product,
+  reason = null,
+  reasonProductName = null,
+  position = null,
+  requestId = null
+}) => {
   const navigate = useNavigate()
   const { addToCart } = useCart()
   const { selectedStore } = useStore()
@@ -49,11 +55,18 @@ export const ChatProductCard = ({ product, reason = null, reasonProductName = nu
   };
   const source = getDominantSource();
   const validStoreId = selectedStore?.id || 1;
+  const effectiveRequestId = requestId || product.requestId || null;
+  const trackingMeta = { requestId: effectiveRequestId, position };
 
   const handleCardClick = () => {
-    navigate(`/product/${product.id}?ref=chat&src=${encodeURIComponent(source)}`)
+    const params = new URLSearchParams({ ref: 'chat', src: source });
+    if (effectiveRequestId) params.set('rid', effectiveRequestId);
+    if (Number.isInteger(Number(position)) && Number(position) > 0) {
+      params.set('pos', String(position));
+    }
+    navigate(`/product/${product.id}?${params.toString()}`)
     if (!trackedClicksRef.current.has(product.id)) {
-      chatFeedbackService.trackClick(product.id, validStoreId, source)
+      chatFeedbackService.trackClick(product.id, validStoreId, source, trackingMeta)
       trackedClicksRef.current.add(product.id)
     }
   }
@@ -66,10 +79,13 @@ export const ChatProductCard = ({ product, reason = null, reasonProductName = nu
     hoverStartRef.current = Date.now()
     hoverTimerRef.current = setTimeout(() => {
       const dwellMs = Date.now() - hoverStartRef.current
-      chatFeedbackService.trackHover(product.id, validStoreId, source, dwellMs)
+      chatFeedbackService.trackHover(product.id, validStoreId, source, dwellMs, {
+        requestId: effectiveRequestId,
+        position
+      })
       isHoverTrackedRef.current = true
     }, DWELL_THRESHOLD_MS)
-  }, [product.id, validStoreId, source])
+  }, [product.id, validStoreId, source, effectiveRequestId, position])
 
   const handleMouseLeave = useCallback(() => {
     if (hoverTimerRef.current) {
@@ -91,7 +107,7 @@ export const ChatProductCard = ({ product, reason = null, reasonProductName = nu
       category,
     })
 
-    chatFeedbackService.trackAddToCart(product.id, validStoreId, source)
+    chatFeedbackService.trackAddToCart(product.id, validStoreId, source, trackingMeta)
   }
 
   return (

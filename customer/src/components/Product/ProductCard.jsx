@@ -19,16 +19,23 @@ export const ProductCard = ({
   reason = null,
   reasonProductName = null,
   reasonTooltip = null,
-  surface = null
+  surface = null,
+  requestId = null,
+  position = null
 }) => {
   const [isHovered, setIsHovered] = useState(false);
   const navigate = useNavigate();
   const { selectedStore } = useStore();
 
   const hoverTimerRef = useRef(null);
+  const hoverStartRef = useRef(0);
   const isHoverTrackedRef = useRef(false);
   const trackedClicksRef = useRef(new Set());
   const DWELL_THRESHOLD_MS = 1500;
+
+  useEffect(() => {
+    isHoverTrackedRef.current = false;
+  }, [product.id]);
 
   const formatVND = (amount) => {
     return new Intl.NumberFormat('vi-VN', {
@@ -48,10 +55,12 @@ export const ProductCard = ({
   // Out-of-stock detection
   const isOutOfStock = product.quantityOnShelf !== undefined && product.quantityOnShelf <= 0;
 
+  const trackingMeta = { surface, requestId, position };
+
   const handleAddToCart = (e) => {
     e.stopPropagation();
     if (isOutOfStock) return;
-    chatFeedbackService.trackAddToCart(product.id, selectedStore?.id, trackingSource);
+    chatFeedbackService.trackAddToCart(product.id, selectedStore?.id, trackingSource, trackingMeta);
     if (onAddToCart) onAddToCart(product);
   };
 
@@ -64,11 +73,17 @@ export const ProductCard = ({
     if (surface) {
       params.set('surface', surface);
     }
+    if (requestId) {
+      params.set('rid', requestId);
+    }
+    if (Number.isInteger(Number(position)) && Number(position) > 0) {
+      params.set('pos', String(position));
+    }
     const qs = params.toString();
     const targetUrl = qs ? `/product/${product.id}?${qs}` : `/product/${product.id}`;
     navigate(targetUrl);
     if (!trackedClicksRef.current.has(product.id)) {
-      chatFeedbackService.trackClick(product.id, selectedStore?.id, trackingSource);
+      chatFeedbackService.trackClick(product.id, selectedStore?.id, trackingSource, trackingMeta);
       trackedClicksRef.current.add(product.id);
     }
   };
@@ -77,8 +92,10 @@ export const ProductCard = ({
     setIsHovered(true);
     if (isHoverTrackedRef.current) return;
 
+    hoverStartRef.current = Date.now();
     hoverTimerRef.current = setTimeout(() => {
-      chatFeedbackService.trackHover(product.id, selectedStore?.id, trackingSource);
+      const dwellMs = Date.now() - hoverStartRef.current;
+      chatFeedbackService.trackHover(product.id, selectedStore?.id, trackingSource, dwellMs, trackingMeta);
       isHoverTrackedRef.current = true;
     }, DWELL_THRESHOLD_MS);
   };

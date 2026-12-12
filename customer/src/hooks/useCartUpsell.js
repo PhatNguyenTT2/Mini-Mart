@@ -40,6 +40,7 @@ export function useCartUpsell({ storeId, cartItems = [], enabled = true, limit =
         });
         if (cancelled) return;
 
+        const requestId = res?.data?.data?.requestId || null;
         const recItems = res?.data?.data?.items || [];
         const cartSet = new Set(cartIds);
         const filteredRecs = recItems.filter(rec => !cartSet.has(Number(rec.productId))).slice(0, limit);
@@ -77,7 +78,8 @@ export function useCartUpsell({ storeId, cartItems = [], enabled = true, limit =
               source: rec.source || 'hybrid_ai',
               reason: rec.reason || null,
               reasonProductId: rec.reasonProductId || null,
-              reasonProductName
+              reasonProductName,
+              requestId
             };
           })
           .filter(Boolean);

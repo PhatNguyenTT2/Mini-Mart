@@ -31,7 +31,12 @@ export const ChatMessages = () => {
       {products && products.length > 0 && (
         <div className="space-y-2">
           {products.map((product, i) => (
-            <ChatProductCard key={i} product={product} />
+            <ChatProductCard
+              key={i}
+              product={product}
+              position={i + 1}
+              requestId={product.requestId || null}
+            />
           ))}
           <button
             onClick={() => window.dispatchEvent(new CustomEvent('posmart:scroll_to_recommended'))}

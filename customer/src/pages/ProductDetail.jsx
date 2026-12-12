@@ -36,6 +36,9 @@ export default function ProductDetail() {
 
   const chatRef = searchParams.get('ref');
   const chatSource = searchParams.get('src') || searchParams.get('source');
+  const chatSurface = searchParams.get('surface');
+  const chatRequestId = searchParams.get('rid');
+  const chatPositionRaw = searchParams.get('pos');
 
   const [product, setProduct] = useState(null);
   const [batches, setBatches] = useState([]);
@@ -51,6 +54,7 @@ export default function ProductDetail() {
   const [similarProducts, setSimilarProducts] = useState([]);
   const [substitutes, setSubstitutes] = useState([]);
   const [relatedSource, setRelatedSource] = useState('hybrid_ai');
+  const [relatedRequestId, setRelatedRequestId] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -77,6 +81,7 @@ export default function ProductDetail() {
       setSimilarProducts([]);
       setSubstitutes([]);
       setRelatedProducts([]);
+      setRelatedRequestId(null);
       try {
         const storeId = selectedStore?.id || 1;
 
@@ -121,6 +126,7 @@ export default function ProductDetail() {
           const rawBought = relData.boughtTogether || [];
           const rawSimilar = relData.similar || [];
           setRelatedSource(relData.source || 'hybrid_ai');
+          setRelatedRequestId(relData.requestId || null);
 
           const candidateIds = [
             ...rawBought.map(item => Number(item.productId)),
@@ -283,9 +289,15 @@ export default function ProductDetail() {
 
     const validStoreId = selectedStore?.id || 1;
     const trackingSource = chatSource || (chatRef === 'chat' ? 'content' : 'organic');
-    chatFeedbackService.trackAddToCart(Number(productId), validStoreId, trackingSource);
+    const parsedPos = Number(chatPositionRaw);
+    const trackingMeta = {
+      ...(chatSurface ? { surface: chatSurface } : {}),
+      ...(chatRequestId ? { requestId: chatRequestId } : {}),
+      ...(Number.isInteger(parsedPos) && parsedPos > 0 ? { position: parsedPos } : {})
+    };
+    chatFeedbackService.trackAddToCart(Number(productId), validStoreId, trackingSource, trackingMeta);
 
-    if (chatRef === 'chat' || chatSource) {
+    if (chatRef === 'chat' || chatSource || chatSurface || chatRequestId) {
       // Clean up tracking parameters from URL to avoid duplicate tracking on page refresh
       window.history.replaceState(null, '', window.location.pathname);
     }
@@ -524,12 +536,14 @@ export default function ProductDetail() {
                 </div>
                 <Suspense fallback={<div className="h-32 bg-amber-100/50 rounded-xl animate-pulse" />}>
                   <div className="grid grid-cols-2 gap-3">
-                    {substitutes.map((sub) => (
+                    {substitutes.map((sub, idx) => (
                       <ProductCard
                         key={sub.id}
                         product={sub}
                         trackingSource={relatedSource === 'hybrid_ai' ? 'hybrid_ai' : 'content'}
                         surface="substitute"
+                        requestId={relatedRequestId}
+                        position={idx + 1}
                         reason="Sản phẩm thay thế tương tự"
                         onAddToCart={(p) => {
                           addToCart({
@@ -583,12 +597,14 @@ export default function ProductDetail() {
               </div>
             }>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-                {boughtTogether.map(relProduct => (
+                {boughtTogether.map((relProduct, idx) => (
                   <ProductCard
                     key={relProduct.id}
                     product={relProduct}
                     trackingSource="apriori"
                     surface="pdp"
+                    requestId={relatedRequestId}
+                    position={idx + 1}
                     reason={
                       relProduct.confidence >= 0.995
                         ? 'Hầu như luôn mua cùng'
@@ -630,12 +646,14 @@ export default function ProductDetail() {
               </div>
             }>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-                {similarProducts.map(relProduct => (
+                {similarProducts.map((relProduct, idx) => (
                   <ProductCard
                     key={relProduct.id}
                     product={relProduct}
                     trackingSource={relatedSource === 'hybrid_ai' ? 'hybrid_ai' : 'content'}
                     surface="pdp"
+                    requestId={relatedRequestId}
+                    position={idx + 1}
                     onAddToCart={(p) => {
                       addToCart({
                         id: p.id,
