@@ -131,7 +131,7 @@ class CategoryForecastItem(BaseModel):
     sigma_weekly: float
     backtest_wape: float | None = None
     naive_backtest_wape: float | None = None
-    beats_or_ties_naive: bool
+    beats_or_ties_naive: bool | None = None
     history_weekly: list[float]
 
 
@@ -143,6 +143,7 @@ class InsightsForecastResponse(BaseModel):
     eval_week_labels: list[str]
     categories_beating_naive: int
     categories_worse_than_naive: int
+    categories_zero_eval: int = 0
     category_forecasts: list[CategoryForecastItem]
 
 

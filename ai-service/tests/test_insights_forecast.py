@@ -180,3 +180,38 @@ def test_serving_mode_without_product_eval_matches_production_forecasts() -> Non
     assert fast_bundle.category_forecasts == full_bundle.category_forecasts
     assert fast_bundle.product_forecasts == full_bundle.product_forecasts
     assert fast_bundle.category_metrics == full_bundle.category_metrics
+
+
+def test_g1_zero_eval_categories_excluded_from_naive_wins_and_nonzero_coverage() -> None:
+    categories = {
+        1: CategoryInfo(1, "ActiveCat"),
+        2: CategoryInfo(2, "ZeroEvalCat"),
+    }
+    products = {
+        101: ProductInfo(101, 1, "ActiveCat", "A", 10000.0, True),
+        201: ProductInfo(201, 2, "ZeroEvalCat", "Z", 10000.0, True),
+    }
+    first_monday = date(2026, 7, 6)
+    lines: list[OrderLine] = []
+    oid = 1
+    # Category 1 sells every week (12w); Category 2 sells only weeks 0..3 (0 in eval)
+    for w in range(12):
+        mon = first_monday + timedelta(days=7 * w)
+        sun = mon + timedelta(days=6)
+        lines.append(OrderLine(oid, mon, 101, 10 + (w % 2), "organic"))
+        lines.append(OrderLine(oid + 1, sun, 101, 1, "organic"))
+        oid += 2
+        if w < 4:
+            lines.append(OrderLine(oid, mon, 201, 5, "organic"))
+            oid += 1
+
+    snap = InsightsSnapshot(1, categories, products, tuple(lines), excluded_trap_orders=0)
+    bundle = forecast_catalog_demand(build_weekly_matrix(snap))
+    cat2 = next(c for c in bundle.category_forecasts if c.category_id == 2)
+
+    assert cat2.beats_or_ties_naive is None
+    assert bundle.categories_zero_eval == 1
+    assert bundle.categories_beating_naive + bundle.categories_worse_than_naive == 1
+    assert bundle.coverage_comparison[0].nonzero_actual_total == 4
+    assert bundle.coverage_comparison[0].nonzero_actual_coverage is not None
+    assert bundle.data_profile.categories_zero_in_eval == 1

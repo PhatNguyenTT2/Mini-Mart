@@ -31,9 +31,13 @@ def test_forecast_eval_is_byte_identical_and_contains_required_sections(tmp_path
     assert (out_a / "forecast_eval.md").read_bytes() == (out_b / "forecast_eval.md").read_bytes()
 
     md_text = (out_a / "forecast_eval.md").read_text(encoding="utf-8")
+    assert "## Đặc điểm dữ liệu" in md_text
     assert "## Primary Evaluation — Category Level (WAPE & MASE)" in md_text
     assert "## Secondary Evaluation — Product Level (Sparse Weekly Series)" in md_text
     assert "## T3 Product Uncertainty Verification" in md_text
+    assert "SP từng có bán" in md_text
+    assert "Product-weeks có bán (y > 0)" in md_text
+    assert "Module dự báo được trình bày như một pipeline có kiểm định nhân quả" in md_text
     assert "`semantic_trap`" in md_text
     assert payload_a["window_meta"]["as_of_sales"] == "2026-09-30"
 

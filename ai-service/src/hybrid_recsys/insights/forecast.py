@@ -217,6 +217,26 @@ class CoverageSummary:
     sold_products_coverage: float | None
     sold_products_covered: int
     sold_products_total: int
+    nonzero_actual_coverage: float | None
+    nonzero_actual_covered: int
+    nonzero_actual_total: int
+
+
+@dataclass(frozen=True)
+class DataProfile:
+    total_categories: int
+    categories_never_sold: int
+    categories_with_sales: int
+    category_selling_weeks_distribution: dict[str, int]
+    min_nonzero_selling_weeks: int | None
+    max_nonzero_selling_weeks: int | None
+    categories_zero_in_eval: int
+    categories_zero_in_last_week: int
+    total_products: int
+    products_zero_forecast: int
+    eval_product_week_zero_rate: float | None
+    eval_product_week_nonzero_count: int
+    eval_product_week_mean_nonzero: float | None
 
 
 @dataclass(frozen=True)
@@ -229,7 +249,7 @@ class CategoryForecastResult:
     sigma_weekly: float
     backtest_wape: float | None
     naive_backtest_wape: float | None
-    beats_or_ties_naive: bool
+    beats_or_ties_naive: bool | None
     history_weekly: tuple[float, ...]
 
 
@@ -260,6 +280,8 @@ class ForecastBundle:
     coverage_comparison: tuple[CoverageSummary, ...]
     categories_beating_naive: int
     categories_worse_than_naive: int
+    categories_zero_eval: int
+    data_profile: DataProfile
     category_forecasts: tuple[CategoryForecastResult, ...]
     product_forecasts: tuple[ProductForecastResult, ...]
 
@@ -293,6 +315,7 @@ def forecast_catalog_demand(
     cat_results: list[CategoryForecastResult] = []
     beats_naive_count = 0
     worse_than_naive_count = 0
+    zero_eval_count = 0
 
     for c_idx, cid in enumerate(weekly.category_ids):
         series = weekly.category_matrix[c_idx]
@@ -326,15 +349,16 @@ def forecast_catalog_demand(
         cat_wape = _compute_wape(actual_eval, sel_eval)
         naive_wape = _compute_wape(actual_eval, naive_eval)
 
-        beats = True
+        beats: bool | None = None
         if cat_wape is not None and naive_wape is not None:
             if cat_wape <= naive_wape + 1e-12:
                 beats_naive_count += 1
+                beats = True
             else:
                 worse_than_naive_count += 1
                 beats = False
-        elif naive_wape is None and cat_wape is None:
-            beats_naive_count += 1
+        else:
+            zero_eval_count += 1
 
         cat_results.append(
             CategoryForecastResult(
@@ -383,6 +407,9 @@ def forecast_catalog_demand(
     cov_new_sold = 0
     cov_old_sold = 0
     cov_total_sold = 0
+    cov_new_nonzero = 0
+    cov_old_nonzero = 0
+    cov_total_nonzero = 0
 
     product_results: list[ProductForecastResult] = []
     for cid in weekly.category_ids:
@@ -447,6 +474,13 @@ def forecast_catalog_demand(
                         if actual_t <= f_i_t + z_value * sigma_old_t + 1e-12:
                             cov_old_sold += 1
 
+                    if actual_t > 0.0:
+                        cov_total_nonzero += 1
+                        if actual_t <= f_i_t + z_value * sigma_new_t + 1e-12:
+                            cov_new_nonzero += 1
+                        if actual_t <= f_i_t + z_value * sigma_old_t + 1e-12:
+                            cov_old_nonzero += 1
+
                 prod_actuals.append(actual_eval)
                 prod_train_prefixes.append(p_series[: outer_indices[0]])
                 prod_preds["Direct Naive"].append(naive_eval)
@@ -504,6 +538,11 @@ def forecast_catalog_demand(
             sold_products_coverage=(cov_new_sold / cov_total_sold) if cov_total_sold else None,
             sold_products_covered=cov_new_sold,
             sold_products_total=cov_total_sold,
+            nonzero_actual_coverage=(
+                (cov_new_nonzero / cov_total_nonzero) if cov_total_nonzero else None
+            ),
+            nonzero_actual_covered=cov_new_nonzero,
+            nonzero_actual_total=cov_total_nonzero,
         ),
         CoverageSummary(
             formula_label="Baseline: share * sigma_c (old)",
@@ -514,6 +553,44 @@ def forecast_catalog_demand(
             sold_products_coverage=(cov_old_sold / cov_total_sold) if cov_total_sold else None,
             sold_products_covered=cov_old_sold,
             sold_products_total=cov_total_sold,
+            nonzero_actual_coverage=(
+                (cov_old_nonzero / cov_total_nonzero) if cov_total_nonzero else None
+            ),
+            nonzero_actual_covered=cov_old_nonzero,
+            nonzero_actual_total=cov_total_nonzero,
+        ),
+    )
+
+    selling_weeks_per_cat = np.sum(weekly.category_matrix > 0.0, axis=1)
+    cat_dist = {
+        str(k): int(np.sum(selling_weeks_per_cat == k))
+        for k in sorted({int(v) for v in selling_weeks_per_cat})
+    }
+    nonzero_cat_weeks = [int(v) for v in selling_weeks_per_cat if v > 0]
+    eval_pw = weekly.product_matrix[:, outer_indices] if weekly.product_matrix.size else np.empty(0)
+    eval_pw_nonzero_vals = eval_pw[eval_pw > 0.0] if eval_pw.size else np.empty(0)
+    eval_pw_total = int(eval_pw.size)
+    eval_pw_nonzero = int(eval_pw_nonzero_vals.size)
+
+    data_profile = DataProfile(
+        total_categories=num_cats,
+        categories_never_sold=int(np.sum(selling_weeks_per_cat == 0)),
+        categories_with_sales=int(np.sum(selling_weeks_per_cat > 0)),
+        category_selling_weeks_distribution=cat_dist,
+        min_nonzero_selling_weeks=min(nonzero_cat_weeks) if nonzero_cat_weeks else None,
+        max_nonzero_selling_weeks=max(nonzero_cat_weeks) if nonzero_cat_weeks else None,
+        categories_zero_in_eval=zero_eval_count,
+        categories_zero_in_last_week=int(np.sum(weekly.category_matrix[:, -1] <= 0.0))
+        if num_weeks > 0
+        else num_cats,
+        total_products=len(product_results),
+        products_zero_forecast=sum(1 for item in product_results if item.forecast_weekly <= 0.0),
+        eval_product_week_zero_rate=(
+            float((eval_pw_total - eval_pw_nonzero) / eval_pw_total) if eval_pw_total else None
+        ),
+        eval_product_week_nonzero_count=eval_pw_nonzero,
+        eval_product_week_mean_nonzero=(
+            float(np.mean(eval_pw_nonzero_vals)) if eval_pw_nonzero else None
         ),
     )
 
@@ -538,6 +615,8 @@ def forecast_catalog_demand(
         coverage_comparison=coverage_comparison,
         categories_beating_naive=beats_naive_count,
         categories_worse_than_naive=worse_than_naive_count,
+        categories_zero_eval=zero_eval_count,
+        data_profile=data_profile,
         category_forecasts=tuple(cat_results),
         product_forecasts=tuple(sorted(product_results, key=lambda item: item.product_id)),
     )

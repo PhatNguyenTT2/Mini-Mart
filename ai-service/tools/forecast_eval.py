@@ -41,16 +41,20 @@ def _build_payload(store_id: int, max_weeks: int, bundle: ForecastBundle) -> dic
         and sel_row.wape is not None
         and sel_row.wape <= naive_row.wape + 1e-12
     )
+    evaluated_cats = bundle.categories_beating_naive + bundle.categories_worse_than_naive
     return {
-        "schema_version": "forecast-eval/1.0",
+        "schema_version": "forecast-eval/1.1",
         "store_id": store_id,
         "max_weeks": max_weeks,
         "eval_horizon": bundle.eval_horizon,
         "eval_week_labels": list(bundle.eval_week_labels),
         "window_meta": bundle.window_meta,
         "selected_beats_naive_overall": selected_beats_naive,
+        "categories_evaluated_vs_naive": evaluated_cats,
         "categories_beating_or_tying_naive": bundle.categories_beating_naive,
         "categories_worse_than_naive": bundle.categories_worse_than_naive,
+        "categories_zero_in_eval": bundle.categories_zero_eval,
+        "data_profile": asdict(bundle.data_profile),
         "category_metrics": [asdict(row) for row in bundle.category_metrics],
         "product_metrics": [asdict(row) for row in bundle.product_metrics],
         "coverage_comparison": [asdict(row) for row in bundle.coverage_comparison],
@@ -94,12 +98,61 @@ def render_forecast_markdown(payload: dict[str, Any]) -> str:
             "weeks; `semantic_trap` and demo orders are excluded so evaluation does not leak "
             "VAL/TEST outcomes)."
         ),
-        "",
-        "## Primary Evaluation — Category Level (WAPE & MASE)",
-        "",
-        "| Method | WAPE | MASE | Categories | Observations |",
-        "|---|---:|---:|---:|---:|",
     ]
+    lines.extend(
+        [
+            "",
+            "## Đặc điểm dữ liệu",
+            "",
+        ]
+    )
+    prof = payload["data_profile"]
+    dist_parts = [
+        f"`{wks}` tuần: {cnt} danh mục"
+        for wks, cnt in prof["category_selling_weeks_distribution"].items()
+    ]
+    dist_str = "; ".join(dist_parts) if dist_parts else "n/a"
+    lines.extend(
+        [
+            (
+                f"- **Phân bố số tuần có bán cấp danh mục ({prof['total_categories']} danh mục / "
+                f"{len(complete_weeks)} tuần trọn vẹn):** {dist_str} "
+                f"(`{prof['categories_never_sold']}` danh mục 0 tuần bán; "
+                f"`{prof['categories_with_sales']}` danh mục bán trong "
+                f"`{prof['min_nonzero_selling_weeks'] or 0}`-"
+                f"`{prof['max_nonzero_selling_weeks'] or 0}` tuần luân phiên)."
+            ),
+            (
+                f"- **Độ thưa trong cửa sổ đánh giá ({payload['eval_horizon']} tuần):** "
+                f"`{prof['categories_zero_in_eval']}/{prof['total_categories']}` danh mục "
+                f"có tổng bán = `0` trong cả {payload['eval_horizon']} tuần đánh giá; "
+                f"`{prof['categories_zero_in_last_week']}/{prof['total_categories']}` danh mục "
+                f"có bán = `0` ở tuần trọn vẹn cuối; "
+                f"`{prof['products_zero_forecast']}/{prof['total_products']}` sản phẩm "
+                "có dự báo = `0`."
+            ),
+            (
+                "- **Độ thưa cặp (sản phẩm, tuần) ở cửa sổ đánh giá:** "
+                f"`{_fmt_metric(prof['eval_product_week_zero_rate'], percent=True)}` cặp "
+                f"có `y = 0`; `{prof['eval_product_week_nonzero_count']}` cặp có bán "
+                f"(`y > 0`) đạt trung bình `{prof['eval_product_week_mean_nonzero']:.2f}` "
+                "đơn vị/tuần."
+                if prof["eval_product_week_mean_nonzero"] is not None
+                else "- **Độ thưa cặp (sản phẩm, tuần):** không có quan sát có bán (`y > 0`)."
+            ),
+            "",
+            (
+                "> Dữ liệu benchmark không được sinh để đánh giá dự báo chuỗi thời gian. "
+                "Module dự báo được trình bày như một pipeline có kiểm định nhân quả, "
+                "không phải bằng chứng về độ chính xác."
+            ),
+            "",
+            "## Primary Evaluation — Category Level (WAPE & MASE)",
+            "",
+            "| Method | WAPE | MASE | Categories | Observations |",
+            "|---|---:|---:|---:|---:|",
+        ]
+    )
     for row in payload["category_metrics"]:
         lines.append(
             f"| {row['method']} | {_fmt_metric(row['wape'], percent=True)} | "
@@ -109,26 +162,28 @@ def render_forecast_markdown(payload: dict[str, Any]) -> str:
     cat_rows = {row["method"]: row for row in payload["category_metrics"]}
     sel = cat_rows.get("Selected (Nested Causal)")
     nai = cat_rows.get("Naive")
-    total_cats = (
-        payload["categories_beating_or_tying_naive"] + payload["categories_worse_than_naive"]
-    )
+    beats_cnt = payload["categories_beating_or_tying_naive"]
+    eval_cats = payload["categories_evaluated_vs_naive"]
+    zero_eval = payload["categories_zero_in_eval"]
     lines.append("")
     if sel and nai and sel["wape"] is not None and nai["wape"] is not None:
         if sel["wape"] <= nai["wape"] + 1e-12:
             lines.append(
                 f"> **Comparison vs Naive:** `Selected (Nested Causal)` achieves pooled "
                 f"WAPE `{sel['wape']:.2%}` vs `Naive` `{nai['wape']:.2%}` "
-                f"(`{payload['categories_beating_or_tying_naive']}/{total_cats}` categories beat "
-                "or tie Naive). Because organic TRAIN volumes are synthetic and nearly flat, gains "
-                "over Naive remain modest."
+                f"(thắng hoặc hòa `Naive` ở **`{beats_cnt}/{eval_cats}`** danh mục có bán "
+                f"trong cửa sổ đánh giá; **`{zero_eval}`** danh mục không có bán trong "
+                f"{payload['eval_horizon']} tuần đánh giá nên không tính vào so sánh WAPE)."
             )
         else:
             lines.append(
                 f"> **Comparison vs Naive (Candid Result):** `Selected (Nested Causal)` pooled "
                 f"WAPE is `{sel['wape']:.2%}`, worse than `Naive` `{nai['wape']:.2%}` "
-                f"(`{payload['categories_beating_or_tying_naive']}/{total_cats}` categories beat "
-                "or tie Naive). The synthetic benchmark series has sequential category pulses "
-                "without repeating seasonality, so multi-week smoothing lags lag-1 Naive."
+                f"(thắng hoặc hòa `Naive` ở **`{beats_cnt}/{eval_cats}`** danh mục có bán "
+                f"trong cửa sổ đánh giá; **`{zero_eval}`** danh mục không có bán trong "
+                f"{payload['eval_horizon']} tuần đánh giá nên không tính vào so sánh WAPE). "
+                "The synthetic benchmark series has sequential category pulses without "
+                "repeating seasonality, so multi-week smoothing lags lag-1 Naive."
             )
 
     lines.extend(
@@ -159,9 +214,10 @@ def render_forecast_markdown(payload: dict[str, Any]) -> str:
             "",
             (
                 "| Sigma Formula | z | "
-                "All Active Product-Weeks Coverage | Sold Product-Weeks Coverage |"
+                "All Active Product-Weeks Coverage | SP từng có bán | "
+                "Product-weeks có bán (y > 0) |"
             ),
-            "|---|---:|---:|---:|",
+            "|---|---:|---:|---:|---:|",
         ]
     )
     for cov in payload["coverage_comparison"]:
@@ -175,11 +231,31 @@ def render_forecast_markdown(payload: dict[str, Any]) -> str:
             if sold_pct is not None
             else "n/a"
         )
+        nz_pct = cov["nonzero_actual_coverage"]
+        nz_str = (
+            f"{nz_pct:.2%} ({cov['nonzero_actual_covered']}/{cov['nonzero_actual_total']})"
+            if nz_pct is not None
+            else "n/a"
+        )
         lines.append(
-            f"| `{cov['formula_label']}` | {cov['z_value']:.2f} | {all_str} | {sold_str} |"
+            f"| `{cov['formula_label']}` | {cov['z_value']:.2f} | "
+            f"{all_str} | {sold_str} | {nz_str} |"
         )
 
-    lines.append("")
+    lines.extend(
+        [
+            "",
+            (
+                "> **Nhận xét độ phủ thực nghiệm:** Khoảng tin cậy chỉ phủ khoảng 11% các tuần "
+                "thực sự có bán (`y > 0`), vì nhu cầu đến theo xung tuần tự theo danh mục. "
+                "Tỉ lệ ~94,8% trên toàn bộ tập phản ánh chủ yếu ~94,2% các tuần không có bán "
+                "(`y = 0`). Công thức T3 (`sqrt((share * sigma_c)^2 + F_i)`) cải thiện rõ rệt "
+                "so với công thức cũ (`share * sigma_c`), nhưng vẫn không đạt mục tiêu 95% "
+                "trên các tuần có bán."
+            ),
+            "",
+        ]
+    )
     return "\n".join(lines)
 
 

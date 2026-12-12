@@ -21,6 +21,7 @@ from hybrid_recsys.insights.db import (
 from hybrid_recsys.insights.forecast import (
     CategoryForecastResult,
     CoverageSummary,
+    DataProfile,
     ForecastBundle,
     MethodEvalRow,
     ProductForecastResult,
@@ -40,6 +41,7 @@ __all__ = [
     "CategoryTrendResult",
     "CombosBundle",
     "CoverageSummary",
+    "DataProfile",
     "ForecastBundle",
     "InsightsCache",
     "InsightsSnapshot",

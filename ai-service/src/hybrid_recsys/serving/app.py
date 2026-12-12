@@ -361,6 +361,7 @@ def create_app(
             eval_week_labels=list(bundle.eval_week_labels),
             categories_beating_naive=bundle.categories_beating_naive,
             categories_worse_than_naive=bundle.categories_worse_than_naive,
+            categories_zero_eval=bundle.categories_zero_eval,
             category_forecasts=[
                 CategoryForecastItem(
                     category_id=item.category_id,
