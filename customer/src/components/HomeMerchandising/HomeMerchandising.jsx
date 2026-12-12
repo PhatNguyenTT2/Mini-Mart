@@ -1,8 +1,10 @@
 import { useState, useEffect, useMemo, useCallback, useRef, lazy, Suspense } from 'react';
-import { ChevronRight, ChevronDown, Tag, Sparkles, Bot, ArrowRight, ShoppingBag, History, Grid } from 'lucide-react';
+import { ChevronRight, ChevronDown, Tag, Sparkles, Bot, ArrowRight, ShoppingBag, History, Grid, RotateCcw } from 'lucide-react';
 import categoryService from '../../services/categoryService';
 import productService from '../../services/productService';
+import orderService from '../../services/orderService';
 import api from '../../services/api';
+import { useAuth } from '../../contexts/AuthContext';
 import { useCart } from '../../contexts/CartContext';
 import { useStore } from '../../contexts/StoreContext';
 import { useChat } from '../../contexts/ChatContext';
@@ -22,6 +24,7 @@ export default function HomeMerchandising() {
   const [categoryTree, setCategoryTree] = useState([]);
   const [products, setProducts] = useState([]);
   const [recommended, setRecommended] = useState([]);
+  const [buyAgainProducts, setBuyAgainProducts] = useState([]);
   const [recentlyViewed, setRecentlyViewed] = useState([]);
   const [displayCount, setDisplayCount] = useState(PRODUCTS_PER_PAGE);
   const [promoDisplayCount, setPromoDisplayCount] = useState(10);
@@ -31,6 +34,7 @@ export default function HomeMerchandising() {
   const [selectedSubId, setSelectedSubId] = useState(null);
   const [expandedRoot, setExpandedRoot] = useState(null);
   const [sortBy, setSortBy] = useState('default');
+  const { user, isLoggedIn, loading: authLoading } = useAuth();
   const { addToCart } = useCart();
   const { selectedStore } = useStore();
   const { products: chatProducts } = useChat();
@@ -100,7 +104,7 @@ export default function HomeMerchandising() {
     }
   }, [selectedStore?.id]);
 
-  // Rank in-stock products with the Hybrid AI ranker (chatbot service falls back to its ensemble)
+  // Rank in-stock products with the Hybrid AI ranker (server uses 60s in-stock cache — R4)
   useEffect(() => {
     const inStock = products.filter(p => p.quantityOnShelf > 0 && p.unitPrice > 0);
     if (!selectedStore?.id || inStock.length === 0) {
@@ -109,23 +113,117 @@ export default function HomeMerchandising() {
     }
     let cancelled = false;
     const byId = new Map(inStock.map(p => [Number(p.id), p]));
+    const allProductsById = new Map(products.map(p => [Number(p.id), p]));
+
     api.post('/chatbot/recommendations', {
       storeId: selectedStore.id,
-      candidateIds: inStock.slice(0, 5000).map(p => p.id),
+      surface: 'home',
       limit: 10
     })
-      .then(res => {
-        const items = (res?.data?.data?.items || [])
-          .filter(item => byId.has(item.productId))
-          .slice(0, 5)
-          .map(item => ({ ...byId.get(item.productId), topSource: item.source }));
-        if (!cancelled) setRecommended(items);
+      .then(async res => {
+        if (cancelled) return;
+        const matched = (res?.data?.data?.items || [])
+          .filter(item => byId.has(Number(item.productId)))
+          .slice(0, 5);
+
+        const missingReasonIds = matched
+          .map(item => Number(item.reasonProductId))
+          .filter(id => Number.isInteger(id) && id > 0 && !allProductsById.has(id));
+
+        const extraNameMap = new Map();
+        if (missingReasonIds.length > 0) {
+          const extras = await productService.getProductsByIds(missingReasonIds);
+          if (cancelled) return;
+          for (const extra of extras) {
+            extraNameMap.set(Number(extra.id), extra.name);
+          }
+        }
+
+        const hydrated = matched.map(item => {
+          const reasonPid = Number(item.reasonProductId);
+          const reasonProductName = Number.isInteger(reasonPid) && reasonPid > 0
+            ? (allProductsById.get(reasonPid)?.name || extraNameMap.get(reasonPid) || null)
+            : null;
+          return {
+            ...byId.get(Number(item.productId)),
+            topSource: item.source,
+            reason: item.reason || null,
+            reasonProductId: item.reasonProductId || null,
+            reasonProductName
+          };
+        });
+        if (!cancelled) setRecommended(hydrated);
       })
       .catch(() => {
-        if (!cancelled) setRecommended(inStock.slice(0, 5).map(p => ({ ...p, topSource: 'organic' })));
+        if (!cancelled) {
+          setRecommended(inStock.slice(0, 5).map(p => ({ ...p, topSource: 'organic', reason: 'popular' })));
+        }
       });
     return () => { cancelled = true; };
-  }, [products, selectedStore?.id]);
+  }, [products, selectedStore?.id, user?.customerId, isLoggedIn]);
+
+  // Task 1.8: "Mua lại" (Buy Again) row from customer's own past orders (>= 2 valid orders)
+  useEffect(() => {
+    if (authLoading || !isLoggedIn || !selectedStore?.id || products.length === 0) {
+      setBuyAgainProducts([]);
+      return;
+    }
+
+    let cancelled = false;
+    const inStockById = new Map(
+      products
+        .filter(p => p.quantityOnShelf > 0 && p.unitPrice > 0)
+        .map(p => [Number(p.id), p])
+    );
+
+    orderService.getMyOrders({ include: 'details' }, selectedStore.id)
+      .then(res => {
+        if (cancelled) return;
+        const orders = res?.data?.orders || [];
+        const validOrders = orders.filter(
+          o => !['cancelled', 'refunded'].includes(String(o.status || '').toLowerCase())
+        );
+        if (validOrders.length < 2) {
+          setBuyAgainProducts([]);
+          return;
+        }
+
+        const statsByProduct = new Map();
+        for (const order of validOrders) {
+          const orderTime = order.orderDate ? new Date(order.orderDate).getTime() : 0;
+          const seenInOrder = new Set();
+          for (const detail of (order.details || [])) {
+            const pid = Number(detail.productId);
+            if (!inStockById.has(pid) || seenInOrder.has(pid)) continue;
+            seenInOrder.add(pid);
+            const prev = statsByProduct.get(pid) || { buyCount: 0, lastOrderTime: 0 };
+            statsByProduct.set(pid, {
+              buyCount: prev.buyCount + 1,
+              lastOrderTime: Math.max(prev.lastOrderTime, orderTime)
+            });
+          }
+        }
+
+        const ranked = [...statsByProduct.entries()]
+          .sort((a, b) => {
+            if (b[1].buyCount !== a[1].buyCount) return b[1].buyCount - a[1].buyCount;
+            return b[1].lastOrderTime - a[1].lastOrderTime;
+          })
+          .slice(0, 5)
+          .map(([pid, stats]) => ({
+            ...inStockById.get(pid),
+            buyCount: stats.buyCount,
+            reason: `Đã mua ${stats.buyCount} lần`
+          }));
+
+        setBuyAgainProducts(ranked);
+      })
+      .catch(() => {
+        if (!cancelled) setBuyAgainProducts([]);
+      });
+
+    return () => { cancelled = true; };
+  }, [authLoading, isLoggedIn, user?.customerId, selectedStore?.id, products]);
 
   // Build a set of valid categoryIds for the selected root or sub
   const activeCategoryIds = useMemo(() => {
@@ -551,12 +649,55 @@ export default function HomeMerchandising() {
                     product={product}
                     onAddToCart={handleAddToCart}
                     trackingSource={product.topSource || 'organic'}
+                    reason={product.reason}
+                    reasonProductName={product.reasonProductName}
+                    surface="home"
                   />
                 ))}
             </div>
           </Suspense>
         )}
       </section>
+
+      {/* ── Buy Again Row (Task 1.8) ── */}
+      {buyAgainProducts.length > 0 && (
+        <section id="buy-again-section" className="mb-10">
+          <div className="flex items-center justify-between mb-5">
+            <div>
+              <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2.5 font-['Poppins',sans-serif]">
+                <span className="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shadow-xs">
+                  <RotateCcw className="w-4 h-4" />
+                </span>
+                <span>Mua lại</span>
+              </h2>
+              <p className="text-sm text-gray-500 mt-1">
+                Sản phẩm bạn thường mua và đang còn hàng tại chi nhánh này
+              </p>
+            </div>
+          </div>
+
+          <Suspense fallback={
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="h-64 bg-gray-100 rounded-xl animate-pulse" />
+              ))}
+            </div>
+          }>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+              {buyAgainProducts.map((product) => (
+                <ProductCard
+                  key={product.id}
+                  product={product}
+                  onAddToCart={handleAddToCart}
+                  trackingSource="organic"
+                  reason={product.reason}
+                  surface="home"
+                />
+              ))}
+            </div>
+          </Suspense>
+        </section>
+      )}
 
       {/* ── Promotion Products Section ── */}
       <section id="promotions" className="mb-10">
