@@ -77,10 +77,12 @@ async function start() {
     const aiClient = new AIClient(process.env.AI_SERVICE_URL || 'http://localhost:8000');
 
     const HybridRecommendationService = require('./services/hybrid.service');
+    const SurfaceService = require('./services/surface.service');
     const SessionContextService = require('./services/session-context.service');
     const WeightLearner = require('./services/weight-learner');
 
     const hybridService = new HybridRecommendationService({ copurchaseRepo, cfService, pool, aiClient });
+    const surfaceService = new SurfaceService({ aiClient, hybridService, apiClient, pool, copurchaseRepo });
     const sessionContextService = new SessionContextService();
     const weightLearner = new WeightLearner(pool);
 
@@ -142,7 +144,7 @@ async function start() {
 
     // 8. Create Express app
     const createApp = require('./app');
-    const app = createApp({ chatService, knowledgeRepo, hybridService, pool, nightlyBatch, weightLearner });
+    const app = createApp({ chatService, knowledgeRepo, hybridService, surfaceService, pool, nightlyBatch, weightLearner });
     app.locals.db = pool;
 
     // 9. Create HTTP server + Socket.IO

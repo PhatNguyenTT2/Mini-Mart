@@ -177,4 +177,68 @@ describe('AIClient production contract', () => {
       }
     }
   });
+
+  it('forwards context_product_ids and explain=true when requested and returns ruleWeightLambda', async () => {
+    global.fetch.mockResolvedValueOnce(response(
+      [{
+        product_id: 11,
+        rank: 1,
+        ai_score: 2.5,
+        deep_z: 0.4,
+        rule_z: 1.5,
+        because_product_id: 99,
+        because_kind: 'context'
+      }],
+      { rule_weight_lambda: 0.5, history_source: 'order_db', inference_ms: 3.1 }
+    ));
+
+    const client = new AIClient('http://ai:8000');
+    const detailed = await client.scoreProductsDetailed({
+      storeId: 1,
+      userId: 601,
+      candidateProductIds: [11],
+      contextProductIds: [99],
+      explain: true
+    });
+
+    const sentBody = JSON.parse(global.fetch.mock.calls[0][1].body);
+    expect(sentBody.context_product_ids).toEqual([99]);
+    expect(sentBody.explain).toBe(true);
+    expect(detailed.ruleWeightLambda).toBe(0.5);
+    expect(detailed.rankings[0].because_product_id).toBe(99);
+    expect(detailed.rankings[0].because_kind).toBe('context');
+  });
+
+  it('isolates /related circuit breaker from /recommend and ignores 4xx errors', async () => {
+    const client = new AIClient('http://ai:8000', { failureThreshold: 2 });
+
+    // Two 422 responses must NOT open /related or /recommend breakers
+    global.fetch
+      .mockResolvedValueOnce({ ok: false, status: 422, statusText: 'Unprocessable Entity' })
+      .mockResolvedValueOnce({ ok: false, status: 400, statusText: 'Bad Request' });
+
+    await expect(client.getRelated({ storeId: 1, productId: 101, k: 5 })).resolves.toBeNull();
+    await expect(client.getRelated({ storeId: 1, productId: 102, k: 5 })).resolves.toBeNull();
+    expect(client.getState().endpoints.related.state).toBe('CLOSED');
+    expect(client.getState().endpoints.related.failureCount).toBe(0);
+
+    // Two 500 errors open ONLY the /related breaker; /recommend stays CLOSED
+    global.fetch
+      .mockResolvedValueOnce({ ok: false, status: 500, statusText: 'Internal Server Error' })
+      .mockResolvedValueOnce({ ok: false, status: 503, statusText: 'Service Unavailable' })
+      .mockResolvedValueOnce(response([{ product_id: 11, rank: 1, ai_score: 1.0 }]));
+
+    await expect(client.getRelated({ storeId: 1, productId: 101, k: 5 })).resolves.toBeNull();
+    await expect(client.getRelated({ storeId: 1, productId: 101, k: 5 })).resolves.toBeNull();
+
+    expect(client.getState().endpoints.related.state).toBe('OPEN');
+    expect(client.getState().endpoints.recommend.state).toBe('CLOSED');
+    expect(client.getState().state).toBe('CLOSED');
+
+    await expect(client.scoreProducts({
+      storeId: 1,
+      userId: 601,
+      candidateProductIds: [11]
+    })).resolves.toHaveLength(1);
+  });
 });

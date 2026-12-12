@@ -135,14 +135,16 @@ class HybridRecommendationService extends EventEmitter {
     async recordFeedback(userId, productId, storeId, source, action, sessionId = null, score = null, metadata = null, sequenceOrder = 1) {
         try {
             const intervalVal = action === 'recommended' ? '5 minutes' : '30 minutes';
+            const surfaceKey = metadata?.surface ? String(metadata.surface) : '';
             if (userId && action !== 'purchased') {
                 const { rows } = await this.pool.query(`
                     SELECT 1 FROM recommendation_feedback
                     WHERE user_id = $1 AND product_id = $2 AND store_id = $3
                       AND action = $4 AND source = $5
+                      AND COALESCE(metadata->>'surface', '') = $6
                       AND created_at > NOW() - INTERVAL '${intervalVal}'
                     LIMIT 1
-                `, [userId, productId, storeId, action, source]);
+                `, [userId, productId, storeId, action, source, surfaceKey]);
 
                 if (rows.length > 0) return;
             }
@@ -158,7 +160,7 @@ class HybridRecommendationService extends EventEmitter {
             if (inserted) {
                 this.emit('feedback', {
                     id: inserted.id, userId, productId, storeId, source, action,
-                    sessionId, sequenceOrder: sequenceOrder || 1, score, createdAt: inserted.created_at
+                    sessionId, sequenceOrder: sequenceOrder || 1, score, metadata, createdAt: inserted.created_at
                 });
             }
         } catch (err) {

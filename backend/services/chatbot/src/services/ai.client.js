@@ -1,15 +1,15 @@
 /**
- * AIClient — Node.js Client with Circuit Breaker Pattern
- * 
- * Communicates with Python FastAPI AI Inference Service (ONNX Two-Tower Model).
- * Circuit Breaker States:
- *   - CLOSED: Normal operation, forwards requests to FastAPI.
- *   - OPEN: FastAPI is unreachable or failing. Immediately trips to fallback (returns null).
- *   - HALF_OPEN: Probe state after 30s reset timeout. Tests 1 request to check recovery.
+ * AIClient — Node.js Client with Per-Endpoint Circuit Breakers
+ *
+ * Communicates with Python FastAPI AI Inference Service.
+ * Keeps independent circuit breakers for /recommend and /related so
+ * errors on one endpoint never shut down the other, and ignores 4xx inputs.
  */
 const logger = require('../../../../shared/common/logger');
 
 const MAX_CANDIDATES = 5000;
+const MAX_CONTEXT_IDS = 100;
+const MAX_RELATED_K = 50;
 
 class AIClient {
   constructor(baseUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000', options = {}) {
@@ -19,10 +19,42 @@ class AIClient {
     this.failureThreshold = options.failureThreshold ?? 3;
     this.resetTimeoutMs = options.resetTimeoutMs ?? 30000;
 
-    this.state = 'CLOSED'; // 'CLOSED' | 'OPEN' | 'HALF_OPEN'
-    this.failureCount = 0;
-    this.nextAttemptTime = 0;
+    this.breakers = {
+      recommend: { state: 'CLOSED', failureCount: 0, nextAttemptTime: 0 },
+      related: { state: 'CLOSED', failureCount: 0, nextAttemptTime: 0 }
+    };
     this.manuallyDisabled = false;
+  }
+
+  get state() {
+    return this.breakers.recommend.state;
+  }
+
+  set state(value) {
+    this.breakers.recommend.state = value;
+  }
+
+  get failureCount() {
+    return this.breakers.recommend.failureCount;
+  }
+
+  set failureCount(value) {
+    this.breakers.recommend.failureCount = value;
+  }
+
+  get nextAttemptTime() {
+    return this.breakers.recommend.nextAttemptTime;
+  }
+
+  set nextAttemptTime(value) {
+    this.breakers.recommend.nextAttemptTime = value;
+  }
+
+  _getBreaker(endpoint = 'recommend') {
+    if (!this.breakers[endpoint]) {
+      this.breakers[endpoint] = { state: 'CLOSED', failureCount: 0, nextAttemptTime: 0 };
+    }
+    return this.breakers[endpoint];
   }
 
   disable() {
@@ -39,17 +71,29 @@ class AIClient {
     return this.manuallyDisabled;
   }
 
-  /**
-   * Score candidate products using Deep Neural Two-Tower ONNX Model
-   * 
-   * @param {object} request
-   * @param {number} request.storeId
-   * @param {number|null} request.userId
-   * @param {number|null} request.personaCluster
-   * @param {number[]} request.candidateProductIds
-   * @param {number|null} request.contextProductId
-   * @returns {Promise<Array<{product_id: number, ai_score: number}>|null>} Null signals fallback
-   */
+  _canAttempt(endpoint) {
+    const breaker = this._getBreaker(endpoint);
+    if (breaker.state === 'OPEN') {
+      if (Date.now() >= breaker.nextAttemptTime) {
+        breaker.state = 'HALF_OPEN';
+        logger.info({ endpoint }, 'AIClient Circuit Breaker entering HALF_OPEN probe state');
+      } else {
+        logger.debug({ endpoint }, 'AIClient Circuit Breaker is OPEN — skipping AI Service');
+        return false;
+      }
+    }
+    return true;
+  }
+
+  _recordSuccess(endpoint, inferenceMs) {
+    const breaker = this._getBreaker(endpoint);
+    if (breaker.state !== 'CLOSED') {
+      logger.info({ endpoint, inferenceMs }, 'AIClient Circuit Breaker restored to CLOSED state');
+    }
+    breaker.state = 'CLOSED';
+    breaker.failureCount = 0;
+  }
+
   async scoreProducts(params) {
     if (!params?.candidateProductIds || params.candidateProductIds.length === 0) {
       return [];
@@ -64,6 +108,8 @@ class AIClient {
     personaCluster = null,
     candidateProductIds = [],
     contextProductId = null,
+    contextProductIds = [],
+    explain = false,
     timeoutMs = null
   }) {
     if (!candidateProductIds || candidateProductIds.length === 0) {
@@ -79,7 +125,6 @@ class AIClient {
       };
     }
 
-    // Manual Disable Guard (Demo Fallback Toggle)
     if (this.manuallyDisabled) {
       logger.debug('AIClient is manually DISABLED — skipping AI Service (using Fallback)');
       return null;
@@ -90,6 +135,7 @@ class AIClient {
     let normalizedUserId;
     let normalizedPersona;
     let normalizedContext;
+    let normalizedContextIds;
 
     try {
       normalizedStoreId = Number(storeId);
@@ -118,20 +164,21 @@ class AIClient {
       if (normalizedContext !== null && (!Number.isInteger(normalizedContext) || normalizedContext <= 0)) {
         throw new TypeError('contextProductId must be null or a positive integer');
       }
+      const rawContexts = Array.isArray(contextProductIds) ? contextProductIds : [];
+      normalizedContextIds = [...new Set(rawContexts.map(Number))];
+      if (
+        normalizedContextIds.length > MAX_CONTEXT_IDS
+        || normalizedContextIds.some(value => !Number.isInteger(value) || value <= 0)
+      ) {
+        throw new TypeError(`contextProductIds must contain at most ${MAX_CONTEXT_IDS} positive integers`);
+      }
     } catch (validationErr) {
-      logger.warn({ err: validationErr.message }, 'AIClient invalid request input — using Fallback');
+      logger.warn({ err: validationErr.message }, 'AIClient invalid /recommend input — using Fallback');
       return null;
     }
 
-    // Circuit Breaker State Guard
-    if (this.state === 'OPEN') {
-      if (Date.now() >= this.nextAttemptTime) {
-        this.state = 'HALF_OPEN';
-        logger.info('AIClient Circuit Breaker entering HALF_OPEN probe state');
-      } else {
-        logger.debug('AIClient Circuit Breaker is OPEN — skipping AI Service (using Fallback)');
-        return null;
-      }
+    if (!this._canAttempt('recommend')) {
+      return null;
     }
 
     const effectiveTimeoutMs = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
@@ -142,21 +189,35 @@ class AIClient {
     const timeoutId = setTimeout(() => controller.abort(), effectiveTimeoutMs);
 
     try {
+      const payload = {
+        store_id: normalizedStoreId,
+        user_id: normalizedUserId,
+        persona_cluster: normalizedPersona,
+        candidate_product_ids: normalizedCandidates,
+        context_product_id: normalizedContext
+      };
+      if (normalizedContextIds.length > 0) {
+        payload.context_product_ids = normalizedContextIds;
+      }
+      if (explain === true) {
+        payload.explain = true;
+      }
+
       const response = await fetch(`${this.baseUrl}/recommend`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          store_id: normalizedStoreId,
-          user_id: normalizedUserId,
-          persona_cluster: normalizedPersona,
-          candidate_product_ids: normalizedCandidates,
-          context_product_id: normalizedContext
-        }),
+        body: JSON.stringify(payload),
         signal: controller.signal
       });
 
       if (!response.ok) {
-        throw new Error(`HTTP ${response.status} ${response.statusText}`);
+        const httpErr = new Error(`HTTP ${response.status} ${response.statusText}`);
+        httpErr.status = response.status;
+        if (response.status >= 400 && response.status < 500) {
+          logger.warn({ err: httpErr.message, status: response.status, endpoint: '/recommend' }, 'AIClient 4xx ignored by circuit breaker');
+          return null;
+        }
+        throw httpErr;
       }
 
       const data = await response.json();
@@ -183,13 +244,7 @@ class AIClient {
         returnedRanks.add(rank);
       }
 
-      // Request Succeeded -> Reset Circuit Breaker to CLOSED
-      if (this.state !== 'CLOSED') {
-        logger.info(`AIClient Circuit Breaker restored to CLOSED state (Latency: ${data.inference_ms}ms)`);
-      }
-      this.state = 'CLOSED';
-      this.failureCount = 0;
-
+      this._recordSuccess('recommend', data.inference_ms);
       const totalMs = Date.now() - callStartedAt;
       logger.info({
         endpoint: '/recommend',
@@ -209,42 +264,159 @@ class AIClient {
         ruleWeightLambda: data.rule_weight_lambda ?? null,
         fallbackItems: Array.isArray(data.fallback_items) ? data.fallback_items : []
       };
-
     } catch (err) {
-      this._handleFailure(err);
-      return null; // Return null to trigger Graceful Fallback
+      this._handleFailure(err, 'recommend');
+      return null;
     } finally {
       clearTimeout(timeoutId);
     }
   }
 
-  /**
-   * Handle request failure and update Circuit Breaker state
-   */
-  _handleFailure(err) {
-    this.failureCount++;
-    const isTimeout = err.name === 'AbortError';
-    logger.warn({
-      err: err.message,
-      isTimeout,
-      failureCount: this.failureCount,
-      threshold: this.failureThreshold,
-      circuitState: this.state
-    }, 'AIClient call failed');
+  async getRelated({
+    storeId,
+    productId,
+    k = 10,
+    candidateProductIds = null,
+    timeoutMs = null
+  }) {
+    if (this.manuallyDisabled) {
+      logger.debug('AIClient is manually DISABLED — skipping /related');
+      return null;
+    }
 
-    if (this.state === 'HALF_OPEN' || this.failureCount >= this.failureThreshold) {
-      this.state = 'OPEN';
-      this.nextAttemptTime = Date.now() + this.resetTimeoutMs;
-      logger.error({
-        nextAttemptMs: this.resetTimeoutMs,
-        reason: err.message
-      }, '🚨 AIClient Circuit Breaker TRIPPED to OPEN state! Falling back to White-box Ensemble.');
+    let normalizedStoreId;
+    let normalizedProductId;
+    let normalizedK;
+    let normalizedCandidates = null;
+
+    try {
+      normalizedStoreId = Number(storeId);
+      normalizedProductId = Number(productId);
+      normalizedK = Number(k);
+      if (!Number.isInteger(normalizedStoreId) || normalizedStoreId <= 0) {
+        throw new TypeError('storeId must be a positive integer');
+      }
+      if (!Number.isInteger(normalizedProductId) || normalizedProductId <= 0) {
+        throw new TypeError('productId must be a positive integer');
+      }
+      if (!Number.isInteger(normalizedK) || normalizedK < 1 || normalizedK > MAX_RELATED_K) {
+        throw new TypeError(`k must be an integer between 1 and ${MAX_RELATED_K}`);
+      }
+      if (candidateProductIds !== null && candidateProductIds !== undefined) {
+        if (!Array.isArray(candidateProductIds)) {
+          throw new TypeError('candidateProductIds must be an array');
+        }
+        normalizedCandidates = [...new Set(candidateProductIds.map(Number))];
+        if (
+          normalizedCandidates.length > MAX_CANDIDATES
+          || normalizedCandidates.some(value => !Number.isInteger(value) || value <= 0)
+        ) {
+          throw new TypeError(`candidateProductIds must contain 0-${MAX_CANDIDATES} positive integers`);
+        }
+      }
+    } catch (validationErr) {
+      logger.warn({ err: validationErr.message }, 'AIClient invalid /related input — skipping AI Service');
+      return null;
+    }
+
+    if (!this._canAttempt('related')) {
+      return null;
+    }
+
+    const effectiveTimeoutMs = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+      ? Number(timeoutMs)
+      : this.timeoutMs;
+    const callStartedAt = Date.now();
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), effectiveTimeoutMs);
+
+    try {
+      const payload = {
+        store_id: normalizedStoreId,
+        product_id: normalizedProductId,
+        k: normalizedK
+      };
+      if (normalizedCandidates !== null) {
+        payload.candidate_product_ids = normalizedCandidates;
+      }
+
+      const response = await fetch(`${this.baseUrl}/related`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+
+      if (!response.ok) {
+        const httpErr = new Error(`HTTP ${response.status} ${response.statusText}`);
+        httpErr.status = response.status;
+        if (response.status >= 400 && response.status < 500) {
+          logger.warn({ err: httpErr.message, status: response.status, endpoint: '/related' }, 'AIClient 4xx ignored by circuit breaker');
+          return null;
+        }
+        throw httpErr;
+      }
+
+      const data = await response.json();
+      if (!Array.isArray(data?.bought_together) || !Array.isArray(data?.similar)) {
+        throw new Error('AI /related response missing bought_together or similar arrays');
+      }
+
+      this._recordSuccess('related', data.inference_ms);
+      const totalMs = Date.now() - callStartedAt;
+      logger.info({
+        endpoint: '/related',
+        productId: normalizedProductId,
+        candidateCount: normalizedCandidates?.length ?? null,
+        inferenceMs: data.inference_ms ?? null,
+        totalMs
+      }, 'AIClient /related completed');
+
+      return {
+        boughtTogether: data.bought_together,
+        similar: data.similar,
+        inCatalog: Boolean(data.in_catalog),
+        bundleId: data.bundle_id ?? null,
+        inferenceMs: data.inference_ms ?? null,
+        totalMs
+      };
+    } catch (err) {
+      this._handleFailure(err, 'related');
+      return null;
+    } finally {
+      clearTimeout(timeoutId);
     }
   }
 
-  /**
-   * Health check endpoint probe
-   */
+  _handleFailure(err, endpoint = 'recommend') {
+    if (err?.status >= 400 && err?.status < 500) {
+      logger.warn({ err: err.message, status: err.status, endpoint }, 'AIClient 4xx ignored');
+      return;
+    }
+
+    const breaker = this._getBreaker(endpoint);
+    breaker.failureCount++;
+    const isTimeout = err.name === 'AbortError';
+    logger.warn({
+      endpoint,
+      err: err.message,
+      isTimeout,
+      failureCount: breaker.failureCount,
+      threshold: this.failureThreshold,
+      circuitState: breaker.state
+    }, 'AIClient call failed');
+
+    if (breaker.state === 'HALF_OPEN' || breaker.failureCount >= this.failureThreshold) {
+      breaker.state = 'OPEN';
+      breaker.nextAttemptTime = Date.now() + this.resetTimeoutMs;
+      logger.error({
+        endpoint,
+        nextAttemptMs: this.resetTimeoutMs,
+        reason: err.message
+      }, '🚨 AIClient Circuit Breaker TRIPPED to OPEN state!');
+    }
+  }
+
   async isHealthy() {
     try {
       const res = await fetch(`${this.baseUrl}/health`, { signal: AbortSignal.timeout(1000) });
@@ -255,10 +427,19 @@ class AIClient {
   }
 
   getState() {
+    const formatBreaker = (b) => ({
+      state: b.state,
+      failureCount: b.failureCount,
+      nextAttemptInMs: Math.max(0, b.nextAttemptTime - Date.now())
+    });
+    const recommendState = formatBreaker(this.breakers.recommend);
     return {
-      state: this.state,
-      failureCount: this.failureCount,
-      nextAttemptInMs: Math.max(0, this.nextAttemptTime - Date.now())
+      ...recommendState,
+      manuallyDisabled: this.manuallyDisabled,
+      endpoints: {
+        recommend: recommendState,
+        related: formatBreaker(this.breakers.related)
+      }
     };
   }
 }

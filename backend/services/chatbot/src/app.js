@@ -9,7 +9,7 @@ const healthRoutes = require('./routes/health.routes');
  * Create Express app with dependency injection.
  * @param {object} deps - { chatService, knowledgeRepo, hybridService, pool, nightlyBatch }
  */
-function createApp({ chatService, knowledgeRepo, hybridService, pool, nightlyBatch, weightLearner }) {
+function createApp({ chatService, knowledgeRepo, hybridService, surfaceService = null, pool, nightlyBatch, weightLearner }) {
   const app = express();
 
   app.use(helmet());
@@ -30,9 +30,9 @@ function createApp({ chatService, knowledgeRepo, hybridService, pool, nightlyBat
   // Chat API with rate limiting
   app.use('/api/chat', chatLimiter, require('./routes/chat.routes')(chatService));
 
-  // Feedback API (Phase 3 — recommendation feedback loop)
+  // Feedback & Recommendation Surfaces API
   if (hybridService) {
-    app.use('/api/chatbot', require('./routes/feedback.routes')(hybridService));
+    app.use('/api/chatbot', require('./routes/feedback.routes')(hybridService, surfaceService));
   }
 
   // RAG stats (for monitoring/debug)
