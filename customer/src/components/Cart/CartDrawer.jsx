@@ -137,12 +137,26 @@ export const CartDrawer = () => {
                             <ul role="list" className="-my-6 divide-y divide-gray-100">
                               {cartItems.map((item) => (
                                 <li key={item.id} className="flex py-6 group">
-                                  <div className="h-24 w-24 flex-shrink-0 overflow-hidden rounded-xl border border-gray-100 bg-gray-50 p-2">
-                                    <img
-                                      src={item.image || 'https://via.placeholder.com/150'}
-                                      alt={item.name}
-                                      className="h-full w-full object-contain object-center mix-blend-multiply"
-                                    />
+                                  <div className="h-24 w-24 flex-shrink-0 overflow-hidden rounded-xl border border-gray-100 bg-gray-50 p-2 flex items-center justify-center">
+                                    {item.image ? (
+                                      <img
+                                        src={item.image}
+                                        alt={item.name}
+                                        className="h-full w-full object-contain object-center mix-blend-multiply"
+                                        onError={(e) => {
+                                          e.currentTarget.style.display = 'none';
+                                          if (e.currentTarget.nextElementSibling) {
+                                            e.currentTarget.nextElementSibling.style.display = 'flex';
+                                          }
+                                        }}
+                                      />
+                                    ) : null}
+                                    <div
+                                      className="h-full w-full items-center justify-center text-gray-300"
+                                      style={{ display: item.image ? 'none' : 'flex' }}
+                                    >
+                                      <ShoppingCart className="w-8 h-8" />
+                                    </div>
                                   </div>
 
                                   <div className="ml-4 flex flex-1 flex-col">
@@ -227,10 +241,24 @@ export const CartDrawer = () => {
                                         className="w-11 h-11 flex-shrink-0 rounded-lg bg-white border border-gray-100 flex items-center justify-center overflow-hidden"
                                       >
                                         {item.image ? (
-                                          <img src={item.image} alt={item.name} className="w-full h-full object-contain" />
-                                        ) : (
-                                          <ShoppingCart className="w-4 h-4 text-gray-300" />
-                                        )}
+                                          <img
+                                            src={item.image}
+                                            alt={item.name}
+                                            className="w-full h-full object-contain"
+                                            onError={(e) => {
+                                              e.currentTarget.style.display = 'none';
+                                              if (e.currentTarget.nextElementSibling) {
+                                                e.currentTarget.nextElementSibling.style.display = 'flex';
+                                              }
+                                            }}
+                                          />
+                                        ) : null}
+                                        <div
+                                          className="w-full h-full items-center justify-center text-gray-300"
+                                          style={{ display: item.image ? 'none' : 'flex' }}
+                                        >
+                                          <ShoppingCart className="w-4 h-4" />
+                                        </div>
                                       </Link>
                                       <div className="flex-1 min-w-0">
                                         {reasonText && (
