@@ -285,7 +285,7 @@ describe('ChatService Unit Tests', () => {
 
             expect(result.intent).toBe('RECOMMENDATION');
             expect(mockRagService.recommend).toHaveBeenCalledWith(
-                'Gợi ý bia ngon đi', 1, 10, expect.any(Array)
+                'Gợi ý bia ngon đi', 1, 10, expect.any(Array), expect.objectContaining({ contextProductId: null })
             );
             expect(result.reply).toContain('Bia Tiger');
             expect(result.products).toBeDefined();

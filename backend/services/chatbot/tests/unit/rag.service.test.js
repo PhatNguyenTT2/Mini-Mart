@@ -324,26 +324,39 @@ describe('RAGService', () => {
             expect(result.productIds).toEqual([1, 2]);
         });
 
-        it('should support bigram match (>=2 words)', async () => {
-            // "Gạo thơm" matches "Gạo thơm Lài Miên túi 5kg"
+        it('should require trigram (>=3 words) and fallback to top 3 when LLM uses only 2-word bigram', async () => {
+            // syncProductsWithResponse checks full name or first 3 words (rag.service.js:69-75);
+            // "Gạo thơm" (2 words) does not match trigram "gạo thơm lài", so it falls back to top 3 [3, 1, 2]
+            // where product #3 is ranked first by Step 4.2 title boost on keyword "gạo".
             mockHfClient.client.chatCompletion.mockResolvedValue({
                 choices: [{ message: { content: 'Tôi đề xuất bạn mua Gạo thơm.' } }]
             });
 
             const result = await ragService.recommend('gợi ý gạo', 1, null, []);
-            expect(result.productIds).toEqual([3]);
+            expect(result.productIds).toEqual([3, 1, 2]);
         });
 
-        it('should skip risky single-word match to avoid false positive (bigram minimum)', async () => {
-            // Text mentions "Nước suối" which has "Nước" but should NOT match "Nước tương Chinsu tỏi ớt"
-            // The word "Nước" is single-word. With single-word skipped, it will not match product 5 and fallback to top 3 instead.
+        it('should match trigram (>=3 words) phrases and preserve mention order in LLM text', async () => {
+            // Product #5 trigram "nuoc tuong chinsu", product #3 trigram "gao thom lai"
+            mockHfClient.client.chatCompletion.mockResolvedValue({
+                choices: [{ message: { content: 'Bạn thử Nước tương Chinsu trước rồi lấy thêm Gạo thơm Lài nhé.' } }]
+            });
+
+            const result = await ragService.recommend('gợi ý', 1, null, []);
+            expect(result.productIds).toEqual([5, 3]);
+        });
+
+        it('should skip risky single-word match to avoid false positive (fallback top 3 with Step 4.2 title order)', async () => {
+            // Text mentions "Nước suối" which has single token "Nước"; neither full name nor >=3-word trigram
+            // matches product #5 ("Nước tương Chinsu tỏi ớt 250ml"), so syncProductsWithResponse returns top 3.
+            // Step 4.2 title boost puts product #5 first on query "nước", yielding [5, 1, 2] instead of [5].
             mockHfClient.client.chatCompletion.mockResolvedValue({
                 choices: [{ message: { content: 'Uống nước suối cho mát.' } }]
             });
 
             const result = await ragService.recommend('nước', 1, null, []);
-            // Since no products matched, should fallback to top 3 products
-            expect(result.productIds).toEqual([1, 2, 3]);
+            expect(result.productIds).toHaveLength(3);
+            expect(result.productIds).toEqual([5, 1, 2]);
         });
 
         it('should fallback to top 3 products if 0 matches found', async () => {
@@ -429,10 +442,12 @@ describe('RAGService', () => {
         });
 
         it('should trigger early anchor for exact word matches (e.g. "cá")', async () => {
-            const result = await ragService.recommend('Tôi muốn mua cá', 1, null, [], { isTransactional: true });
+            await ragService.recommend('Tôi muốn mua cá', 1, null, [], { isTransactional: true });
 
-            // "cá" exactly maps to "Hải sản" category (cats[0])
-            expect(mockKnowledgeRepo.searchSemantic).toHaveBeenCalledWith(expect.any(Array), 1, 30, 'Hải sản');
+            // "cá" maps to category array cats from CATEGORY_KEYWORD_MAP (rag.service.js:183-194)
+            expect(mockKnowledgeRepo.searchSemantic).toHaveBeenCalledWith(
+                expect.any(Array), 1, 30, ['Cá, hải sản', 'Cá hộp', 'Cá mắm, dưa mắm']
+            );
         });
     });
 });
