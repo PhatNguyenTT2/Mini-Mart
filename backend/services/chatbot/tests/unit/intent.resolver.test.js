@@ -119,9 +119,16 @@ describe('Intent Resolver', () => {
 
             // detectRestrictedInsightIntent flags them for explicit RBAC denial
             expect(detectRestrictedInsightIntent('Tuần này nên nhập thêm gì?')).toBe('INSIGHT_REORDER');
+            expect(detectRestrictedInsightIntent('Mặt hàng nào đang bán chạy lên?')).toBe('INSIGHT_TRENDS');
             expect(detectRestrictedInsightIntent('Sản phẩm nào bán chậm và sắp hết hạn?')).toBe('INSIGHT_TRENDS');
-            expect(detectRestrictedInsightIntent('Nên tạo combo khuyến mãi nào?')).toBe('INSIGHT_COMBO');
+            expect(detectRestrictedInsightIntent('Gợi ý combo khuyến mãi')).toBe('INSIGHT_COMBO');
             expect(detectRestrictedInsightIntent('Coca giá bao nhiêu?')).toBeNull();
+
+            // Verbatim Master Plan prompts for manager
+            expect(resolveIntent('Mặt hàng nào đang bán chạy lên?', 'manager').intent).toBe('INSIGHT_TRENDS');
+            expect(resolveIntent('Gợi ý combo khuyến mãi', 'manager').intent).toBe('INSIGHT_COMBO');
+            // Existing top-selling report query stays on REPORT_TOP_PRODUCTS
+            expect(resolveIntent('Sản phẩm nào bán chạy nhất tháng này?', 'manager').intent).toBe('REPORT_TOP_PRODUCTS');
         });
     });
 

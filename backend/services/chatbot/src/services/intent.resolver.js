@@ -89,7 +89,12 @@ const INTENT_PATTERNS = {
         description: 'Gợi ý nhập hàng theo dự báo nhu cầu & tồn an toàn (Manager)'
     },
     INSIGHT_TRENDS: {
-        keywords: ['xu hướng bán', 'xu hướng danh mục', 'bán chậm', 'hàng chậm bán', 'sắp hết hạn', 'cận date', 'tồn lâu', 'rủi ro tồn kho', 'tăng trưởng danh mục', 'xu hướng'],
+        keywords: [
+            'xu hướng bán', 'xu hướng danh mục', 'bán chậm', 'hàng chậm bán',
+            'sắp hết hạn', 'cận date', 'tồn lâu', 'rủi ro tồn kho', 'tăng trưởng danh mục',
+            'bán chạy lên', 'đang lên', 'đang tăng', 'tăng mạnh', 'giảm mạnh', 'đang giảm',
+            'xu hướng'
+        ],
         writeAction: false,
         managerOnly: true,
         description: 'Xu hướng danh mục (Holm), hàng bán chậm & lô sắp hết hạn (Manager)'

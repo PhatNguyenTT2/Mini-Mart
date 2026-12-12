@@ -135,4 +135,58 @@ describe('InsightHandler & ChatService RBAC routing', () => {
     }
     expect(custStream.find((ev) => ev.type === 'complete').intent).toBe('INSIGHT_UNAUTHORIZED');
   });
+
+  test('G2: routes all 3 verbatim master-plan prompts for manager (REST + WS) and denies customer', async () => {
+    const masterPrompts = [
+      { prompt: 'Tuần này nên nhập thêm gì?', expectedIntent: 'INSIGHT_REORDER', tab: 'reorder' },
+      { prompt: 'Mặt hàng nào đang bán chạy lên?', expectedIntent: 'INSIGHT_TRENDS', tab: 'trends' },
+      { prompt: 'Gợi ý combo khuyến mãi', expectedIntent: 'INSIGHT_COMBO', tab: 'combos' }
+    ];
+    const mockChatRepo = {
+      findSessionById: jest.fn(),
+      addMessage: jest.fn().mockResolvedValue({}),
+      updateSessionMetadata: jest.fn().mockResolvedValue({})
+    };
+    const mockInsights = makeMockInsightsService();
+    const chatService = new ChatService(mockChatRepo, {}, {}, {}, {}, { insightsService: mockInsights });
+
+    for (const { prompt, expectedIntent, tab } of masterPrompts) {
+      mockChatRepo.findSessionById.mockResolvedValue({
+        id: 'sess-mgr-g2',
+        user_id: 2,
+        user_type: 'manager',
+        store_id: 1,
+        is_active: true,
+        metadata: {}
+      });
+      const restRes = await chatService.sendMessage('sess-mgr-g2', prompt);
+      expect(restRes.intent).toBe(expectedIntent);
+      expect(restRes.reply).toContain(`/reports/insights?tab=${tab}`);
+
+      const wsEvents = [];
+      for await (const ev of chatService.sendMessageStream('sess-mgr-g2', prompt)) {
+        wsEvents.push(ev);
+      }
+      const wsDone = wsEvents.find((ev) => ev.type === 'complete');
+      expect(wsDone.intent).toBe(expectedIntent);
+      expect(wsDone.fullText).toContain(`/reports/insights?tab=${tab}`);
+
+      mockChatRepo.findSessionById.mockResolvedValue({
+        id: 'sess-cust-g2',
+        user_id: 601,
+        user_type: 'customer',
+        store_id: 1,
+        is_active: true,
+        metadata: {}
+      });
+      const custRest = await chatService.sendMessage('sess-cust-g2', prompt);
+      expect(custRest.intent).toBe('INSIGHT_UNAUTHORIZED');
+
+      const custWs = [];
+      for await (const ev of chatService.sendMessageStream('sess-cust-g2', prompt)) {
+        custWs.push(ev);
+      }
+      expect(custWs.find((ev) => ev.type === 'complete').intent).toBe('INSIGHT_UNAUTHORIZED');
+    }
+  });
 });
