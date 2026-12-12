@@ -133,4 +133,55 @@ describe('feedback.routes metadata whitelist & security', () => {
       1
     );
   });
+
+  it('ignores spoofed body userId on POST /api/chatbot/feedback (uses JWT customerId or null when unauthenticated)', async () => {
+    const token = jwt.sign({ customerId: 601, id: 601 }, process.env.JWT_SECRET || 'dev-secret');
+
+    const authRes = await request(app)
+      .post('/api/chatbot/feedback')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        userId: 999,
+        productId: 2130,
+        storeId: 1,
+        source: 'hybrid_ai',
+        action: 'clicked'
+      });
+
+    expect(authRes.status).toBe(201);
+    expect(hybridService.recordFeedback).toHaveBeenNthCalledWith(
+      1, 601, 2130, 1, 'hybrid_ai', 'clicked', null, null, null, 1
+    );
+
+    const anonRes = await request(app)
+      .post('/api/chatbot/feedback')
+      .send({
+        userId: 999,
+        productId: 2130,
+        storeId: 1,
+        source: 'hybrid_ai',
+        action: 'clicked'
+      });
+
+    expect(anonRes.status).toBe(201);
+    expect(hybridService.recordFeedback).toHaveBeenNthCalledWith(
+      2, null, 2130, 1, 'hybrid_ai', 'clicked', null, null, null, 1
+    );
+
+    const badTokenRes = await request(app)
+      .post('/api/chatbot/feedback')
+      .set('Authorization', 'Bearer bad.token.value')
+      .send({
+        userId: 999,
+        productId: 2130,
+        storeId: 1,
+        source: 'hybrid_ai',
+        action: 'clicked'
+      });
+
+    expect(badTokenRes.status).toBe(201);
+    expect(hybridService.recordFeedback).toHaveBeenNthCalledWith(
+      3, null, 2130, 1, 'hybrid_ai', 'clicked', null, null, null, 1
+    );
+  });
 });

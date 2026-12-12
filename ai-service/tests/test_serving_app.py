@@ -209,3 +209,27 @@ def test_model_card_contract(tmp_path: Path) -> None:
         res = client.get("/model-card")
         assert res.status_code == 200
         assert res.json()["offline_metrics"] == card_payload
+
+
+def test_recommend_multi_context_explain(tmp_path: Path) -> None:
+    write_fixture_bundle(tmp_path / "bundle")
+    with _client(tmp_path / "bundle") as client:
+        res = client.post(
+            "/recommend",
+            json={
+                "store_id": 1,
+                "user_id": None,
+                "candidate_product_ids": [102, 105, 107, 555],
+                "context_product_ids": [106, 104],
+                "explain": True,
+            },
+        )
+        assert res.status_code == 200
+        body = res.json()
+        assert body["history_source"] == "none"
+        assert body["rule_weight_lambda"] == 0.5
+        by_id = {r["product_id"]: r for r in body["rankings"]}
+        assert by_id[107]["because_product_id"] == 106
+        assert by_id[107]["because_kind"] == "context"
+        assert by_id[105]["because_product_id"] == 104
+        assert by_id[105]["because_kind"] == "context"

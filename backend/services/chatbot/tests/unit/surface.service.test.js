@@ -285,6 +285,37 @@ describe('SurfaceService & Recommendation Routes', () => {
       );
     });
 
+    it('uses JWT customerId on /recommendations when authenticated and ignores invalid tokens or spoofed body userId', async () => {
+      aiClient.scoreProductsDetailed.mockResolvedValue({
+        rankings: [{ product_id: 1001, rank: 1, ai_score: 1.4, deep_z: 0.9, rule_z: 0.1 }],
+        historySource: 'order_db',
+        ruleWeightLambda: 0.5
+      });
+
+      const token = jwt.sign({ customerId: 601, id: 601 }, process.env.JWT_SECRET || 'dev-secret');
+      const authRes = await request(app)
+        .post('/api/chatbot/recommendations')
+        .set('Authorization', `Bearer ${token}`)
+        .send({ storeId: 1, userId: 999, surface: 'home', limit: 5 });
+
+      expect(authRes.status).toBe(200);
+      expect(authRes.body.data.personalized).toBe(true);
+      expect(aiClient.scoreProductsDetailed).toHaveBeenLastCalledWith(
+        expect.objectContaining({ userId: 601 })
+      );
+
+      const badJwtRes = await request(app)
+        .post('/api/chatbot/recommendations')
+        .set('Authorization', 'Bearer invalid.jwt.token')
+        .send({ storeId: 1, userId: 999, surface: 'home', limit: 5 });
+
+      expect(badJwtRes.status).toBe(200);
+      expect(badJwtRes.body.data.personalized).toBe(false);
+      expect(aiClient.scoreProductsDetailed).toHaveBeenLastCalledWith(
+        expect.objectContaining({ userId: null })
+      );
+    });
+
     it('serves GET /api/chatbot/related/:productId and validates bad params', async () => {
       aiClient.getRelated.mockResolvedValueOnce({
         boughtTogether: [{ product_id: 1002, confidence: 0.7 }],
