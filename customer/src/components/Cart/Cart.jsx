@@ -152,7 +152,25 @@ export default function Cart() {
           {cartItems.map((item) => (
             <div key={item.id} className="grid grid-cols-1 md:grid-cols-[3fr_1fr_1fr_1fr_auto] gap-4 px-6 py-4 border-b border-gray-100 items-center">
               <div className="flex items-center gap-3">
-                <img src={item.image} alt={item.name} className="w-16 h-16 object-contain rounded-lg border border-gray-200" />
+                <div className="w-16 h-16 flex-shrink-0 rounded-lg border border-gray-200 bg-gray-50 flex items-center justify-center overflow-hidden">
+                  {item.image ? (
+                    <img
+                      src={item.image}
+                      alt={item.name}
+                      className="w-full h-full object-contain"
+                      onError={(e) => {
+                        e.target.style.display = 'none';
+                        if (e.target.nextElementSibling) e.target.nextElementSibling.style.display = 'flex';
+                      }}
+                    />
+                  ) : null}
+                  <div
+                    className="w-full h-full items-center justify-center text-gray-300"
+                    style={{ display: item.image ? 'none' : 'flex' }}
+                  >
+                    <ShoppingCart className="w-6 h-6" />
+                  </div>
+                </div>
                 <div>
                   <h3 className="font-semibold text-gray-800 text-sm leading-5">{item.name}</h3>
                   <span className="text-gray-400 text-xs">{item.category}</span>

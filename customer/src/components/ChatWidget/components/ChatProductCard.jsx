@@ -146,12 +146,12 @@ export const ChatProductCard = ({ product, reason = null, reasonProductName = nu
             </p>
           );
         })()}
-        <p className="text-sm font-medium text-gray-800 truncate group-hover:text-emerald-700 transition-colors pr-10">{name}</p>
+        <p className="text-sm font-medium text-gray-800 truncate group-hover:text-emerald-700 transition-colors">{name}</p>
         <div className="flex items-center justify-between mt-1">
           <div className="flex flex-col">
             {discountPercentage > 0 ? (
               <>
-                <span className="text-xs font-bold text-red-650 text-red-650 font-bold">{formatPrice(finalPrice)}đ</span>
+                <span className="text-xs font-bold text-red-600">{formatPrice(finalPrice)}đ</span>
                 <div className="flex items-center gap-1.5 mt-0.5">
                   <span className="text-[10px] font-medium text-gray-400 line-through">{formatPrice(originalPrice)}đ</span>
                   <span className="text-[9px] font-bold text-white bg-red-500 px-1 rounded-sm">-{discountPercentage}%</span>
