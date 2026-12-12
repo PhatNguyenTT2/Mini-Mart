@@ -590,10 +590,13 @@ export default function ProductDetail() {
                     trackingSource="apriori"
                     surface="pdp"
                     reason={
-                      relProduct.confidence > 0
-                        ? `${Math.round(relProduct.confidence * 100)}% khách mua cùng`
-                        : 'Thường mua cùng'
+                      relProduct.confidence >= 0.995
+                        ? 'Hầu như luôn mua cùng'
+                        : relProduct.confidence > 0
+                          ? `${Math.round(relProduct.confidence * 100)}% khách mua cùng`
+                          : 'Thường mua cùng'
                     }
+                    reasonTooltip="Tỉ lệ đơn có A cũng có B (confidence của luật)"
                     onAddToCart={(p) => {
                       addToCart({
                         id: p.id,

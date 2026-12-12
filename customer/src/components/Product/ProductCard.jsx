@@ -18,6 +18,7 @@ export const ProductCard = ({
   trackingSource = 'organic',
   reason = null,
   reasonProductName = null,
+  reasonTooltip = null,
   surface = null
 }) => {
   const [isHovered, setIsHovered] = useState(false);
@@ -168,7 +169,7 @@ export const ProductCard = ({
           return (
             <div
               className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-md px-2 py-0.5 mb-1.5 truncate"
-              title={reasonLabel}
+              title={reasonTooltip || reasonLabel}
             >
               {reasonLabel}
             </div>
