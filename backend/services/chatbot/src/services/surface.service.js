@@ -409,7 +409,7 @@ class SurfaceService {
         timeoutMs: this.surfaceTimeoutMs
       });
 
-      if (aiRes) {
+      if (aiRes && aiRes.inCatalog !== false) {
         source = 'hybrid_ai';
         boughtTogether = (aiRes.boughtTogether || [])
           .map(item => ({

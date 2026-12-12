@@ -218,6 +218,23 @@ describe('SurfaceService & Recommendation Routes', () => {
       expect(res.boughtTogether).toEqual([{ productId: 1002, confidence: 0.52 }]);
       expect(res.similar).toEqual([{ productId: 1004, similarity: 0.5 }]);
     });
+
+    it('falls back to DB related items when AI reports inCatalog=false (out-of-bundle)', async () => {
+      aiClient.getRelated.mockResolvedValueOnce({
+        boughtTogether: [],
+        similar: [],
+        inCatalog: false
+      });
+      pool.query
+        .mockResolvedValueOnce({ rows: [{ product_id: 1002, confidence: 0.45 }] })
+        .mockResolvedValueOnce({ rows: [{ product_id: 1004 }] });
+
+      const res = await service.getRelated({ productId: 4999, storeId: 1, k: 5, surface: 'pdp', userId: 601 });
+
+      expect(res.source).toBe('fallback');
+      expect(res.boughtTogether).toEqual([{ productId: 1002, confidence: 0.45 }]);
+      expect(res.similar).toEqual([{ productId: 1004, similarity: 0.5 }]);
+    });
   });
 
   describe('Routes security & contract', () => {
