@@ -14,7 +14,8 @@ const MAX_CANDIDATES = 5000;
 class AIClient {
   constructor(baseUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000', options = {}) {
     this.baseUrl = baseUrl.replace(/\/$/, '');
-    this.timeoutMs = options.timeoutMs ?? 300;
+    const envTimeout = Number(process.env.AI_TIMEOUT_MS);
+    this.timeoutMs = options.timeoutMs ?? (Number.isFinite(envTimeout) && envTimeout > 0 ? envTimeout : 300);
     this.failureThreshold = options.failureThreshold ?? 3;
     this.resetTimeoutMs = options.resetTimeoutMs ?? 30000;
 
@@ -49,15 +50,33 @@ class AIClient {
    * @param {number|null} request.contextProductId
    * @returns {Promise<Array<{product_id: number, ai_score: number}>|null>} Null signals fallback
    */
-  async scoreProducts({
+  async scoreProducts(params) {
+    if (!params?.candidateProductIds || params.candidateProductIds.length === 0) {
+      return [];
+    }
+    const detailed = await this.scoreProductsDetailed(params);
+    return detailed ? detailed.rankings : null;
+  }
+
+  async scoreProductsDetailed({
     storeId,
     userId = null,
     personaCluster = null,
     candidateProductIds = [],
-    contextProductId = null
+    contextProductId = null,
+    timeoutMs = null
   }) {
     if (!candidateProductIds || candidateProductIds.length === 0) {
-      return [];
+      return {
+        rankings: [],
+        historySource: 'none',
+        inferenceMs: 0,
+        totalMs: 0,
+        modelVersion: null,
+        bundleId: null,
+        ruleWeightLambda: null,
+        fallbackItems: []
+      };
     }
 
     // Manual Disable Guard (Demo Fallback Toggle)
@@ -115,11 +134,14 @@ class AIClient {
       }
     }
 
+    const effectiveTimeoutMs = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+      ? Number(timeoutMs)
+      : this.timeoutMs;
+    const callStartedAt = Date.now();
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
+    const timeoutId = setTimeout(() => controller.abort(), effectiveTimeoutMs);
 
     try {
-
       const response = await fetch(`${this.baseUrl}/recommend`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -168,7 +190,25 @@ class AIClient {
       this.state = 'CLOSED';
       this.failureCount = 0;
 
-      return rankings;
+      const totalMs = Date.now() - callStartedAt;
+      logger.info({
+        endpoint: '/recommend',
+        candidateCount: normalizedCandidates.length,
+        inferenceMs: data.inference_ms ?? null,
+        totalMs,
+        historySource: data.history_source ?? 'none'
+      }, 'AIClient /recommend completed');
+
+      return {
+        rankings,
+        historySource: data.history_source ?? 'none',
+        inferenceMs: data.inference_ms ?? null,
+        totalMs,
+        modelVersion: data.model_version ?? null,
+        bundleId: data.bundle_id ?? null,
+        ruleWeightLambda: data.rule_weight_lambda ?? null,
+        fallbackItems: Array.isArray(data.fallback_items) ? data.fallback_items : []
+      };
 
     } catch (err) {
       this._handleFailure(err);

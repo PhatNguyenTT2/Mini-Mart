@@ -236,6 +236,8 @@ services:
       - STATISTICS_SERVICE_URL=http://statistics:3009
       - SUPPLIER_SERVICE_URL=http://supplier:3005
       - AI_SERVICE_URL=${AI_SERVICE_URL:-http://ai-service:8000}
+      - AI_TIMEOUT_MS=${AI_TIMEOUT_MS:-300}
+      - AI_SURFACE_TIMEOUT_MS=${AI_SURFACE_TIMEOUT_MS:-800}
       - CORS_ORIGINS=http://localhost:5173,http://localhost:5174
       - NODE_ENV=${NODE_ENV:-production}
       - TRANSFORMERS_CACHE=/app/.cache/transformers

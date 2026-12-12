@@ -5,6 +5,7 @@ jest.mock('../../../../shared/common/logger', () => ({
   error: jest.fn()
 }));
 
+const logger = require('../../../../shared/common/logger');
 const AIClient = require('../../src/services/ai.client');
 
 const response = (rankings, overrides = {}) => ({
@@ -130,5 +131,50 @@ describe('AIClient production contract', () => {
     expect(global.fetch).not.toHaveBeenCalled();
     expect(client.getState().state).toBe('CLOSED');
     expect(client.getState().failureCount).toBe(0);
+  });
+
+  it('reads AI_TIMEOUT_MS from env and supports per-call timeoutMs without mutating default', async () => {
+    const prevEnv = process.env.AI_TIMEOUT_MS;
+    process.env.AI_TIMEOUT_MS = '450';
+    try {
+      const timeoutSpy = jest.spyOn(global, 'setTimeout');
+      global.fetch.mockResolvedValueOnce(response(
+        [{ product_id: 11, rank: 1, ai_score: 2.1 }],
+        { inference_ms: 4.5, history_source: 'order_db' }
+      ));
+
+      const client = new AIClient('http://ai:8000');
+      expect(client.timeoutMs).toBe(450);
+
+      const detailed = await client.scoreProductsDetailed({
+        storeId: 1,
+        userId: 601,
+        candidateProductIds: [11],
+        timeoutMs: 800
+      });
+
+      expect(timeoutSpy).toHaveBeenCalledWith(expect.any(Function), 800);
+      expect(client.timeoutMs).toBe(450);
+      expect(detailed.inferenceMs).toBe(4.5);
+      expect(typeof detailed.totalMs).toBe('number');
+      expect(detailed.historySource).toBe('order_db');
+      expect(logger.info).toHaveBeenCalledWith(
+        expect.objectContaining({
+          endpoint: '/recommend',
+          candidateCount: 1,
+          inferenceMs: 4.5,
+          totalMs: expect.any(Number),
+          historySource: 'order_db'
+        }),
+        'AIClient /recommend completed'
+      );
+      timeoutSpy.mockRestore();
+    } finally {
+      if (prevEnv === undefined) {
+        delete process.env.AI_TIMEOUT_MS;
+      } else {
+        process.env.AI_TIMEOUT_MS = prevEnv;
+      }
+    }
   });
 });
