@@ -142,13 +142,28 @@ export const LiveFeedbackStream = ({ data, loading, selectedSource, setSelectedS
                   }`}
               >
                 <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs font-medium text-gray-700">
                       {fb.userId ? `User #${fb.userId}` : 'Guest'}
                     </span>
                     <span className="text-[10px] text-gray-400">
                       {formatTimeAgo(fb.createdAt)}
                     </span>
+                    {fb.surface && (
+                      <span className="text-[9px] font-mono bg-gray-200/70 text-gray-700 px-1.5 py-0.5 rounded">
+                        {fb.surface}
+                      </span>
+                    )}
+                    {fb.simulated && (
+                      <span className="text-[9px] font-semibold bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">
+                        Mô phỏng
+                      </span>
+                    )}
+                    {fb.cancelled && (
+                      <span className="text-[9px] font-semibold bg-red-100 text-red-700 px-1.5 py-0.5 rounded">
+                        Đã hủy
+                      </span>
+                    )}
                     {isNew && (
                       <span className="text-[9px] font-bold text-emerald-600 bg-emerald-100 px-1.5 py-0.5 rounded-full uppercase tracking-wider">
                         New
@@ -170,11 +185,24 @@ export const LiveFeedbackStream = ({ data, loading, selectedSource, setSelectedS
                       {' '}
                       <span className="text-gray-600 line-clamp-2" title={fb.productName}>{fb.productName}</span>
                     </p>
-                    {fb.score != null && (
-                      <p className="text-[10px] text-gray-500 mt-1">
-                        AI Score: <span className="font-mono font-medium text-gray-700">{fb.score.toFixed(4)}</span>
+                    {(fb.score != null && Number.isFinite(Number(fb.score))) ? (
+                      <p
+                        className="text-[10px] text-gray-500 mt-1 cursor-help"
+                        title={`z-score gốc: ${Number(fb.score).toFixed(4)}`}
+                      >
+                        {fb.position ? (
+                          <span className="font-mono font-semibold text-indigo-700 mr-1.5">#{fb.position}</span>
+                        ) : null}
+                        Điểm phù hợp:{' '}
+                        <span className="font-mono font-medium text-gray-700">
+                          {(100 / (1 + Math.exp(-Number(fb.score)))).toFixed(1)} / 100
+                        </span>
                       </p>
-                    )}
+                    ) : fb.position ? (
+                      <p className="text-[10px] text-gray-500 mt-1">
+                        Vị trí: <span className="font-mono font-semibold text-indigo-700">#{fb.position}</span>
+                      </p>
+                    ) : null}
                   </div>
                 </div>
               </div>

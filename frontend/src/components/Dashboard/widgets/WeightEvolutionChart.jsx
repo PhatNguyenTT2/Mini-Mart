@@ -29,7 +29,13 @@ const CustomTooltip = ({ active, payload, label }) => {
       ))}
       {point.triggerType && (
         <div className="mt-1.5 pt-1.5 border-t border-gray-100 text-gray-500">
-          Trigger: {point.triggerType === 'manual' ? 'Manual' : point.triggerType === 'nightly' ? 'Nightly' : point.triggerType}
+          Nguồn: {point.triggerType === 'simulated'
+            ? 'Học từ dữ liệu mô phỏng'
+            : point.triggerType === 'manual'
+              ? 'Manual'
+              : point.triggerType === 'nightly'
+                ? 'Nightly'
+                : point.triggerType}
         </div>
       )}
     </div>
@@ -46,10 +52,19 @@ export const WeightEvolutionChart = ({ data, currentWeights, loading }) => {
       ? [{ ...currentWeights, date: new Date().toISOString(), dateLabel: 'Now', triggerType: 'current' }]
       : [];
 
+  const latestTrigger = chartData.length > 0 ? chartData[chartData.length - 1]?.triggerType : null;
+
   return (
     <div className="bg-white rounded-xl shadow-sm p-6">
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="text-sm font-semibold text-gray-800">Weight Evolution</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div className="flex items-center gap-2">
+          <h3 className="text-sm font-semibold text-gray-800">Trọng số đường fallback</h3>
+          {latestTrigger === 'simulated' && (
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+              Học từ dữ liệu mô phỏng
+            </span>
+          )}
+        </div>
         {currentWeights && (
           <div className="flex gap-2 text-[10px] text-gray-500">
             <span className="px-1.5 py-0.5 bg-blue-50 text-blue-600 rounded">α={currentWeights.alpha}</span>

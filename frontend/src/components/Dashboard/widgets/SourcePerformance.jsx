@@ -10,6 +10,13 @@ const SOURCE_CONFIG = {
   organic: { label: 'Organic', color: '#14b8a6', bg: 'bg-teal-50', text: 'text-teal-700' },
 };
 
+const SIM_BADGE = {
+  only: { text: 'Đang xem dữ liệu mô phỏng', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  include: { text: 'Đang gộp dữ liệu mô phỏng', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+};
+
+const formatVND = (val) => new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(val || 0);
+
 const CustomTooltip = ({ active, payload }) => {
   if (!active || !payload?.length) return null;
   const data = payload[0]?.payload;
@@ -27,7 +34,8 @@ const CustomTooltip = ({ active, payload }) => {
   );
 };
 
-export const SourcePerformance = ({ data, loading }) => {
+export const SourcePerformance = ({ data, bySurface = [], loading, surface = 'all', simulatedMode = 'exclude' }) => {
+  const simBadge = SIM_BADGE[simulatedMode] || null;
   const chartData = Object.entries(data || {}).map(([source, stats]) => ({
     source,
     label: SOURCE_CONFIG[source]?.label || source,
@@ -41,7 +49,19 @@ export const SourcePerformance = ({ data, loading }) => {
 
   return (
     <div className="bg-white rounded-xl shadow-sm p-6">
-      <h3 className="text-sm font-semibold text-gray-800 mb-4">Source Performance</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div className="flex items-center gap-2">
+          <h3 className="text-sm font-semibold text-gray-800">Source Performance</h3>
+          <span className="px-2 py-0.5 rounded bg-gray-100 text-gray-600 text-[10px] font-mono">
+            {surface === 'all' ? 'Tất cả vị trí' : surface}
+          </span>
+        </div>
+        {simBadge && (
+          <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${simBadge.cls}`}>
+            {simBadge.text}
+          </span>
+        )}
+      </div>
 
       {loading ? (
         <div className="h-48 bg-gray-100 rounded-lg animate-pulse" />
@@ -75,6 +95,35 @@ export const SourcePerformance = ({ data, loading }) => {
               </div>
             ))}
           </div>
+
+          {bySurface.length > 0 && (
+            <div className="mt-4 pt-3 border-t border-gray-100 overflow-x-auto">
+              <table className="w-full text-left text-[11px] text-gray-600">
+                <thead>
+                  <tr className="text-[10px] uppercase text-gray-400 border-b border-gray-100">
+                    <th className="py-1.5 pr-2">Vị trí</th>
+                    <th className="py-1.5 pr-2">Nguồn</th>
+                    <th className="py-1.5 text-right pr-2">CTR</th>
+                    <th className="py-1.5 text-right pr-2">A2C</th>
+                    <th className="py-1.5 text-right pr-2">CVR</th>
+                    <th className="py-1.5 text-right">Doanh thu</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bySurface.map((row, idx) => (
+                    <tr key={`${row.surface}-${row.source}-${idx}`} className="border-b border-gray-50">
+                      <td className="py-1 pr-2 font-mono">{row.surface}</td>
+                      <td className="py-1 pr-2">{SOURCE_CONFIG[row.source]?.label || row.source}</td>
+                      <td className="py-1 text-right pr-2 font-mono">{row.ctr != null ? `${(row.ctr * 100).toFixed(1)}%` : '—'}</td>
+                      <td className="py-1 text-right pr-2 font-mono">{row.atcRate != null ? `${(row.atcRate * 100).toFixed(1)}%` : '—'}</td>
+                      <td className="py-1 text-right pr-2 font-mono">{row.cvr != null ? `${(row.cvr * 100).toFixed(1)}%` : '—'}</td>
+                      <td className="py-1 text-right font-mono text-emerald-700">{formatVND(row.revenue)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </>
       )}
     </div>

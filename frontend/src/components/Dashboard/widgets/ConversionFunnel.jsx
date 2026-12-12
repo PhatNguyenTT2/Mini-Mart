@@ -9,9 +9,16 @@ const STEPS = [
   { key: 'totalPurchased', label: 'Purchased', color: 'bg-emerald-500', textColor: 'text-emerald-700', icon: <CreditCard size={16} /> },
 ];
 
-export const ConversionFunnel = ({ data, loading }) => {
+const SIM_BADGE = {
+  only: { text: 'Đang xem dữ liệu mô phỏng', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  include: { text: 'Đang gộp dữ liệu mô phỏng', cls: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+};
+
+export const ConversionFunnel = ({ data, loading, surface = 'all', simulatedMode = 'exclude' }) => {
   const funnel = data?.funnel || {};
   const rates = data?.rates || {};
+  const bySurface = data?.bySurface || [];
+  const simBadge = SIM_BADGE[simulatedMode] || null;
 
   const values = STEPS.map(s => funnel[s.key] || 0);
   const maxValue = Math.max(...values, 1);
@@ -26,7 +33,19 @@ export const ConversionFunnel = ({ data, loading }) => {
 
   return (
     <div className="bg-white rounded-xl shadow-sm p-6">
-      <h3 className="text-sm font-semibold text-gray-800 mb-4">Conversion Funnel</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div className="flex items-center gap-2">
+          <h3 className="text-sm font-semibold text-gray-800">Conversion Funnel</h3>
+          <span className="px-2 py-0.5 rounded bg-gray-100 text-gray-600 text-[10px] font-mono">
+            {surface === 'all' ? 'Tất cả vị trí' : surface}
+          </span>
+        </div>
+        {simBadge && (
+          <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${simBadge.cls}`}>
+            {simBadge.text}
+          </span>
+        )}
+      </div>
 
       {loading ? (
         <div className="space-y-4">
@@ -47,7 +66,6 @@ export const ConversionFunnel = ({ data, loading }) => {
 
             return (
               <div key={step.key}>
-                {/* Drop-off indicator */}
                 {idx > 0 && rate && (
                   <div className="flex items-center gap-1 text-xs text-gray-400 mb-1 ml-2">
                     <TrendingDown size={10} />
@@ -73,6 +91,24 @@ export const ConversionFunnel = ({ data, loading }) => {
               </div>
             );
           })}
+
+          {bySurface.length > 0 && (
+            <div className="pt-3 mt-3 border-t border-gray-100">
+              <div className="text-[11px] font-semibold text-gray-600 mb-2">Phễu theo vị trí hiển thị</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                {bySurface.map((row, i) => (
+                  <div key={`${row.surface}-${row.source}-${i}`} className="flex items-center justify-between px-2 py-1 bg-gray-50 rounded border border-gray-100">
+                    <span className="font-mono text-gray-700">
+                      {row.surface} · <span className="text-indigo-700">{row.source}</span>
+                    </span>
+                    <span className="text-gray-600 font-medium">
+                      {row.recommended}→{row.clicked}→{row.purchased} ({row.ctr != null ? `${(row.ctr * 100).toFixed(1)}%` : '—'})
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
