@@ -23,7 +23,7 @@ WHERE o.store_id = %s AND o.customer_id = %s
   AND d.product_id IS NOT NULL
 LIMIT 2000
 """
-LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", ""}
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1", "host.docker.internal", ""}
 
 
 @dataclass(frozen=True)

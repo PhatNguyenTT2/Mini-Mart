@@ -51,6 +51,7 @@ def test_remote_hosts_use_tls(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "statement_timeout=100" in remote["options"]
     assert "default_transaction_read_only=on" in remote["options"]
     assert "sslmode" not in connection_kwargs("postgresql://u:p@localhost/x", 100)
+    assert "sslmode" not in connection_kwargs("postgresql://u:p@host.docker.internal:5432/x", 100)
     assert "sslmode" not in connection_kwargs("postgresql://u:p@h/x?sslmode=require", 100)
 
 

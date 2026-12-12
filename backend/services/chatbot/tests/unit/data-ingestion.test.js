@@ -213,6 +213,23 @@ describe('DataIngestionService', () => {
             );
             expect(insertCalls.length).toBe(0);
         });
+
+        it('should deduplicate FEFO batch splits to avoid self-pairs', async () => {
+            const message = {
+                id: 'evt-ord-003', type: 'order.completed',
+                data: { storeId: 1, items: [{ productId: 42 }, { productId: 42 }, { productId: 15 }] }
+            };
+
+            mockPool.query.mockResolvedValueOnce({ rows: [] });
+
+            await service.handleOrderCompleted(message);
+
+            const insertCalls = mockPool.query.mock.calls.filter(c =>
+                typeof c[0] === 'string' && c[0].includes('INSERT INTO co_purchase_stats')
+            );
+            expect(insertCalls.length).toBe(1);
+            expect([insertCalls[0][1][0], insertCalls[0][1][1]]).toEqual([15, 42]);
+        });
     });
 
     // ── Cron Sync ─────────────────────────────────────
@@ -239,6 +256,40 @@ describe('DataIngestionService', () => {
             expect(mockEmbeddingClient.embed).toHaveBeenCalledTimes(4);
             expect(result.synced).toBe(4);
             expect(result.skipped).toBe(0);
+
+            const pruneCalls = mockPool.query.mock.calls.filter(c =>
+                typeof c[0] === 'string' && c[0].includes('DELETE FROM product_knowledge_base')
+            );
+            expect(pruneCalls.length).toBe(2);
+            expect(pruneCalls[0][1][1]).toEqual([1, 2]);
+        });
+
+        it('should skip re-embedding when existing KB content is unchanged', async () => {
+            mockApiClient.getStores.mockResolvedValue({ success: true, data: { stores: [{ id: 1 }] } });
+            mockApiClient.getAllProducts.mockResolvedValue({
+                success: true,
+                data: {
+                    products: [
+                        { id: 1, name: 'Coca Cola', categoryName: 'Nước', unitPrice: 12000, isActive: true }
+                    ]
+                }
+            });
+            mockApiClient.getStoreInventory.mockResolvedValue({
+                success: true,
+                data: [{ productId: 1, quantityOnShelf: 10 }]
+            });
+
+            const expectedContent = service._buildContentText('Coca Cola', 'Nước', null, 12000, null, true, 10, null);
+            mockPool.query
+                .mockResolvedValueOnce({ rows: [], rowCount: 3 }) // DELETE orphan rows
+                .mockResolvedValueOnce({ rows: [{ product_id: 1, content: expectedContent }] }) // SELECT existing
+                .mockResolvedValueOnce({ rows: [], rowCount: 1 }); // UPDATE metadata
+
+            const result = await service.syncAll();
+
+            expect(mockEmbeddingClient.embed).not.toHaveBeenCalled();
+            expect(result.synced).toBe(1);
+            expect(result.pruned).toBe(3);
         });
 
         it('should skip inactive products', async () => {

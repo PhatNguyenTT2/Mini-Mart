@@ -113,11 +113,19 @@ class DataIngestionService {
     async handleOrderCompleted(message) {
         const { items, storeId } = message.data;
         if (await this._isProcessed(message.id)) return;
-        if (!items?.length || items.length < 2) return;
 
-        logger.info({ storeId, itemCount: items.length }, 'Processing co-purchase pairs');
+        const productIds = [...new Set(
+            (items || [])
+                .map(i => Number(i.product_id || i.productId))
+                .filter(id => Number.isInteger(id) && id > 0)
+        )];
+        if (productIds.length < 2) {
+            await this._markProcessed(message.id, message.type);
+            return;
+        }
 
-        const productIds = items.map(i => i.product_id || i.productId);
+        logger.info({ storeId, itemCount: productIds.length }, 'Processing co-purchase pairs');
+
         for (let i = 0; i < productIds.length; i++) {
             for (let j = i + 1; j < productIds.length; j++) {
                 const [a, b] = [productIds[i], productIds[j]].sort((x, y) => x - y);
@@ -152,14 +160,41 @@ class DataIngestionService {
             }
 
             const products = productsResult.data.products;
+            const activeProductIds = products
+                .filter(p => p.isActive !== false)
+                .map(p => Number(p.id))
+                .filter(id => Number.isInteger(id) && id > 0);
 
             // Build maps for embedding enrichment
             const { nameMap: rootCatMap, synonymMap: catSynonymMap } = await this._buildRootCategoryMap();
 
             let synced = 0;
             let skipped = 0;
+            let pruned = 0;
 
             for (const storeId of storeIds) {
+                if (activeProductIds.length > 0) {
+                    const delRes = await this.pool.query(
+                        'DELETE FROM product_knowledge_base WHERE store_id = $1 AND NOT (product_id = ANY($2::bigint[]))',
+                        [storeId, activeProductIds]
+                    );
+                    pruned += delRes?.rowCount || 0;
+                } else {
+                    const delRes = await this.pool.query(
+                        'DELETE FROM product_knowledge_base WHERE store_id = $1',
+                        [storeId]
+                    );
+                    pruned += delRes?.rowCount || 0;
+                }
+
+                const existingRes = await this.pool.query(
+                    'SELECT product_id, content FROM product_knowledge_base WHERE store_id = $1',
+                    [storeId]
+                );
+                const existingContentMap = new Map(
+                    (existingRes?.rows || []).map(r => [Number(r.product_id), r.content])
+                );
+
                 const inventoryResult = await this.apiClient.getStoreInventory(storeId);
                 const inventoryMap = this._buildInventoryMap(inventoryResult);
 
@@ -181,7 +216,8 @@ class DataIngestionService {
                             unitPrice: product.unitPrice || 0,
                             vendor: product.vendor || null,
                             isInStock: inventory ? inventory.isInStock : false,
-                            qtyOnShelf: inventory ? inventory.totalOnShelf : 0
+                            qtyOnShelf: inventory ? inventory.totalOnShelf : 0,
+                            existingContent: existingContentMap.get(Number(product.id)) || null
                         });
                         synced++;
                     } catch (err) {
@@ -192,9 +228,9 @@ class DataIngestionService {
             }
 
             const durationMs = Date.now() - startTime;
-            logger.info({ synced, skipped, storeCount: storeIds.length, durationMs },
+            logger.info({ synced, skipped, pruned, storeCount: storeIds.length, durationMs },
                 'RAG Data Ingestion: Full sync completed');
-            return { synced, skipped, durationMs };
+            return { synced, skipped, pruned, durationMs };
         } catch (err) {
             logger.error({ err }, 'RAG Data Ingestion: Sync failed');
             throw err;
@@ -203,8 +239,20 @@ class DataIngestionService {
 
     // ── Helpers ──────────────────────────────────────────────
 
-    async _upsertKnowledge({ productId, storeId, name, categoryName, rootCategoryName, categorySynonyms, unitPrice, vendor, isInStock, qtyOnShelf }) {
+    async _upsertKnowledge({ productId, storeId, name, categoryName, rootCategoryName, categorySynonyms, unitPrice, vendor, isInStock, qtyOnShelf, existingContent = null }) {
         const content = this._buildContentText(name, categoryName, rootCategoryName, unitPrice, vendor, isInStock, qtyOnShelf, categorySynonyms);
+        if (existingContent && existingContent === content) {
+            await this.pool.query(`
+                UPDATE product_knowledge_base
+                SET category_name = $1,
+                    unit_price = $2,
+                    is_in_stock = $3,
+                    quantity_on_shelf = $4,
+                    last_synced_at = NOW()
+                WHERE product_id = $5 AND store_id = $6
+            `, [categoryName, unitPrice, isInStock, qtyOnShelf, productId, storeId]);
+            return;
+        }
         const embedding = await this.embeddingClient.embed(content);
         const vectorStr = `[${embedding.join(',')}]`;
 
