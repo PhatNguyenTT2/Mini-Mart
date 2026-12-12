@@ -150,8 +150,10 @@ flowchart LR
 
 | Zone | Rate | Applied To |
 |------|------|-----------|
-| `strict` | 10 req/min | Auth, Chat, Online Orders |
+| `strict` | 10 req/min | Auth (`burst=5`), Chat (`burst=3`), Online Orders |
 | `standard` | 60 req/min | CRUD endpoints |
+| `reco` | 600 req/min | `/api/chatbot/recommendations`, `/related`, `/feedback` (`burst=120`) |
+| `dash` | 300 req/min | `/api/chatbot/stats`, `/admin`, `/insights` (`burst=60`) |
 | `ws_conn` | Connection limit | WebSocket (Chatbot) |
 
 CORS strategy: Gateway strips upstream CORS headers (`proxy_hide_header`) and applies its own whitelist to prevent header duplication.
@@ -275,6 +277,34 @@ node scripts/healthcheck.js
 
 | Document | Path |
 |----------|------|
+| AI Service ↔ Chatbot Contract | [`../docs/ai-service.md`](../docs/ai-service.md) |
+| Unified 9-ACT Defense Demo Script | [`docs/script/defense_demo_script.md`](docs/script/defense_demo_script.md) |
 | Chatbot RAG Report | [`docs/chatbot/report/`](docs/chatbot/report/) |
 | Chatbot Assistant Design | [`docs/chatbot/assistant/`](docs/chatbot/assistant/) |
 | Deployment Guide | [`../docs/deploy/`](../docs/deploy/) |
+
+---
+
+## Local Test Setup (Host)
+
+`backend/package.json` uses npm workspaces (`shared/*`, `services/*`), which does not auto-install `shared/package.json` (`pino`). Do not commit `node_modules/`.
+
+```powershell
+# 1. Install workspace dependencies and shared/ dependencies (pino)
+Push-Location backend; npm ci; Pop-Location
+Push-Location backend\shared; npm ci; Pop-Location
+
+# 2. If native bcrypt binary is missing for the active Node.js version:
+Push-Location backend\services\auth; npm rebuild bcrypt; Pop-Location
+
+# 3. Run full Node Jest test suites (Chatbot & Auth)
+Push-Location backend\services\chatbot; npx jest --no-cache; Pop-Location
+Push-Location backend\services\auth; npx jest --no-cache; Pop-Location
+
+# 4. Run Python AI-Service tests and linter
+Push-Location ai-service; $env:PYTHONPATH = "src"; python -m ruff check src tests tools; python -m pytest -q; Pop-Location
+
+# 5. Build frontend portals
+Push-Location frontend; node --test src/utils/safeNavLink.test.mjs; npm run build; Pop-Location
+Push-Location customer; npm run build; Pop-Location
+```

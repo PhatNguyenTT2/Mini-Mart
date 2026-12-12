@@ -2,20 +2,20 @@
  * Script to safely delete order records created by Employee 11 acting as customer (customer_id = 11)
  * run with: node backend/scripts/clear-employee-11-orders.js
  */
+const path = require('path');
 const { Pool } = require('pg');
-require('dotenv').config({ path: 'e:/UIT/cv/backend/backend/.env' });
+require('dotenv').config({ path: path.resolve(__dirname, '../.env.local') });
+const { assertLocalDbUrl } = require('./local-db-guard');
 
 async function clearEmployee11Orders() {
-  const databaseUrl = process.env.DATABASE_URL;
-  if (!databaseUrl) {
-    console.error("❌ Error: DATABASE_URL environment variable is not defined.");
-    process.exit(1);
-  }
+  const rawUrl = process.env.ORDER_DATABASE_URL || process.env.DATABASE_URL;
+  const cfg = assertLocalDbUrl('ORDER_DATABASE_URL', rawUrl, {
+    allowDockerHostRewrite: true
+  });
 
-  const useSSL = process.env.DB_SSL === 'true';
   const pool = new Pool({
-    connectionString: databaseUrl,
-    ssl: useSSL ? { rejectUnauthorized: false } : false,
+    connectionString: cfg.connectionString,
+    ssl: false,
     max: 2,
     idleTimeoutMillis: 10000,
     connectionTimeoutMillis: 10000

@@ -1,161 +1,247 @@
+'use strict';
+
 /**
- * Pre-Demo Cleanup Script — Reset Recommendation Feedback
- * 
- * Run BEFORE thesis defense demo to clear old feedback data.
- * This ensures Dashboard Live Feed starts empty for maximum visual impact.
- * 
+ * Pre-Demo Cleanup Script — Reset real feedback while preserving simulated A/B data.
+ *
  * Usage:
- *   cd microservices && node docs/script/pre-demo-cleanup.js
- * 
- * What it does:
- *   1. Clears recommendation_feedback (all sources)
- *   2. Verifies seed data integrity (co_purchase_stats, item_similarity, product_knowledge_base)
- *   3. Prints a readiness checklist
+ *   node backend/docs/script/pre-demo-cleanup.js [--dry-run] [--store-id 1] [--reset-weights]
  */
+
+const path = require('path');
 const { Pool } = require('pg');
+const { assertLocalDbUrl } = require('../../scripts/local-db-guard');
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false }
-});
+const NON_SIMULATED_PREDICATE = "COALESCE(metadata->>'simulated', 'false') <> 'true'";
+const SIMULATED_PREDICATE = "COALESCE(metadata->>'simulated', 'false') = 'true'";
 
-async function cleanup() {
+function parseArgs(argv) {
+  let storeId = 1;
+  const dryRun = argv.includes('--dry-run');
+  const resetWeights = argv.includes('--reset-weights');
+
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--store-id' && argv[i + 1]) {
+      storeId = Number(argv[i + 1]);
+    }
+  }
+
+  if (!Number.isInteger(storeId) || storeId <= 0) {
+    throw new Error('--store-id must be a positive integer');
+  }
+
+  return { storeId, dryRun, resetWeights };
+}
+
+function resolveCleanupDbConfig(env = process.env) {
+  const rawUrl = env.CHATBOT_DATABASE_URL || env.DATABASE_URL;
+  return assertLocalDbUrl('CHATBOT_DATABASE_URL', rawUrl, {
+    allowDockerHostRewrite: true
+  });
+}
+
+async function queryFeedbackCounts(pool, storeId) {
+  const { rows: [counts] } = await pool.query(
+    `SELECT
+       COUNT(*) FILTER (WHERE ${NON_SIMULATED_PREDICATE})::int AS real_count,
+       COUNT(*) FILTER (WHERE ${SIMULATED_PREDICATE})::int AS simulated_count,
+       COUNT(*)::int AS total_count
+     FROM recommendation_feedback
+     WHERE store_id = $1`,
+    [storeId]
+  );
+  return {
+    realCount: Number(counts?.real_count || 0),
+    simulatedCount: Number(counts?.simulated_count || 0),
+    totalCount: Number(counts?.total_count || 0)
+  };
+}
+
+async function runCleanup({
+  pool,
+  storeId = 1,
+  dryRun = false,
+  resetWeights = false,
+  log = console.log
+}) {
+  if (!pool) {
+    throw new Error('pool is required');
+  }
+
   const startTime = Date.now();
-  console.log('\n🧹 Pre-Demo Cleanup — Thesis Defense Preparation\n');
-  console.log('─'.repeat(55));
+  log(`\nPre-Demo Cleanup (store_id=${storeId}, dryRun=${dryRun}, resetWeights=${resetWeights})\n`);
+
+  const before = await queryFeedbackCounts(pool, storeId);
+  let deletedRealCount = 0;
+
+  if (dryRun) {
+    log(
+      `[dry-run] Would delete ${before.realCount} real feedback row(s) (${NON_SIMULATED_PREDICATE}) and keep ${before.simulatedCount} simulated row(s).`
+    );
+  } else {
+    const delRes = await pool.query(
+      `DELETE FROM recommendation_feedback WHERE store_id = $1 AND ${NON_SIMULATED_PREDICATE}`,
+      [storeId]
+    );
+    deletedRealCount = Number(delRes.rowCount || 0);
+    log(
+      `Deleted ${deletedRealCount} real feedback row(s); preserved ${before.simulatedCount} simulated row(s).`
+    );
+
+    if (resetWeights) {
+      await pool.query(
+        `INSERT INTO ensemble_weights (store_id, alpha, beta, gamma, delta, updated_at)
+         VALUES ($1, 0.400, 0.250, 0.250, 0.100, NOW())
+         ON CONFLICT (store_id)
+         DO UPDATE SET alpha = 0.400, beta = 0.250, gamma = 0.250, delta = 0.100, updated_at = NOW()`,
+        [storeId]
+      );
+      await pool.query('DELETE FROM ensemble_weights_history WHERE store_id = $1', [storeId]);
+      await pool.query(
+        `INSERT INTO ensemble_weights_history (store_id, alpha, beta, gamma, delta, feedback_count, trigger_type, created_at)
+         VALUES ($1, 0.400, 0.250, 0.250, 0.100, 0, 'baseline', NOW())`,
+        [storeId]
+      );
+      log('Reset ensemble_weights and ensemble_weights_history to baseline.');
+    }
+  }
+
+  const after = dryRun ? before : await queryFeedbackCounts(pool, storeId);
+
+  const { rows: [aprioriStats] } = await pool.query(
+    `SELECT COUNT(*)::int AS pair_count,
+            COALESCE(MAX(co_purchase_count), 0)::int AS max_freq,
+            COUNT(*) FILTER (
+              WHERE ((product_id_a BETWEEN 1001 AND 1022) OR (product_id_b BETWEEN 1001 AND 1022))
+                AND co_purchase_count >= 30
+            )::int AS trap_pairs
+     FROM co_purchase_stats
+     WHERE store_id = $1`,
+    [storeId]
+  );
+
+  const { rows: [freqStats] } = await pool.query(
+    `SELECT COUNT(*)::int AS product_count,
+            COALESCE(MAX(order_count), 0)::int AS max_orders
+     FROM product_order_frequency
+     WHERE store_id = $1`,
+    [storeId]
+  );
+
+  const { rows: [interactionStats] } = await pool.query(
+    `SELECT COUNT(DISTINCT user_id)::int AS user_count,
+            COUNT(*)::int AS total_rows
+     FROM user_product_interaction
+     WHERE store_id = $1`,
+    [storeId]
+  );
+
+  const { rows: [kbStats] } = await pool.query(
+    `SELECT COUNT(*)::int AS total,
+            COUNT(*) FILTER (WHERE is_in_stock = true)::int AS in_stock
+     FROM product_knowledge_base
+     WHERE store_id = $1`,
+    [storeId]
+  );
+
+  const { rows: topPairs } = await pool.query(
+    `SELECT product_id_a, product_id_b, co_purchase_count
+     FROM co_purchase_stats
+     WHERE store_id = $1
+     ORDER BY co_purchase_count DESC, lift DESC, product_id_a ASC, product_id_b ASC
+     LIMIT 5`,
+    [storeId]
+  );
+
+  const aprioriOk = Number(aprioriStats?.pair_count || 0) > 0 && Number(aprioriStats?.trap_pairs || 0) === 0;
+  const freqOk = Number(freqStats?.product_count || 0) > 0;
+  const interOk = Number(interactionStats?.user_count || 0) > 0;
+  const kbOk = Number(kbStats?.total || 0) > 0;
+  const elapsedSec = ((Date.now() - startTime) / 1000).toFixed(1);
+
+  log(`Feedback counts — before: real=${before.realCount}, simulated=${before.simulatedCount} | after: real=${after.realCount}, simulated=${after.simulatedCount}`);
+  log(`Apriori (co_purchase_stats): ${aprioriStats.pair_count} pairs, max=${aprioriStats.max_freq}, trapPairs=${aprioriStats.trap_pairs}`);
+  log(`Frequencies (product_order_frequency): ${freqStats.product_count} products, max=${freqStats.max_orders}`);
+  log(`CF interactions: ${interactionStats.user_count} users, ${interactionStats.total_rows} rows`);
+  log(`Knowledge Base: ${kbStats.total} products (${kbStats.in_stock} in stock)`);
+  if (Number(aprioriStats?.trap_pairs || 0) > 0) {
+    log('WARNING: semantic_trap pairs detected in co_purchase_stats — run: node backend/scripts/local-rebuild-copurchase.js');
+  }
+  if (topPairs.length > 0) {
+    log('Top 5 organic co-purchase pairs:');
+    for (const p of topPairs) {
+      log(`  [${p.co_purchase_count}x] #${p.product_id_a} <-> #${p.product_id_b}`);
+    }
+  }
+  log(`Checklist ready=${aprioriOk && freqOk && interOk && kbOk} (${elapsedSec}s). Next: reset any test batch discounts with local-test-batch-discount.js --cleanup --reset-batch 4970`);
+  log('Demo usernames: customer_601 (storefront), demo.manager (admin/insights) — passwords in demo-accounts.local.md.');
+
+  return {
+    storeId,
+    dryRun,
+    resetWeights,
+    before,
+    after,
+    deletedRealCount,
+    preservedSimulatedCount: after.simulatedCount,
+    apriori: {
+      pairCount: Number(aprioriStats?.pair_count || 0),
+      maxFreq: Number(aprioriStats?.max_freq || 0),
+      trapPairs: Number(aprioriStats?.trap_pairs || 0)
+    },
+    frequencies: {
+      productCount: Number(freqStats?.product_count || 0),
+      maxOrders: Number(freqStats?.max_orders || 0)
+    },
+    interactions: {
+      userCount: Number(interactionStats?.user_count || 0),
+      totalRows: Number(interactionStats?.total_rows || 0)
+    },
+    knowledgeBase: {
+      total: Number(kbStats?.total || 0),
+      inStock: Number(kbStats?.in_stock || 0)
+    },
+    topPairs,
+    ready: aprioriOk && freqOk && interOk && kbOk
+  };
+}
+
+async function main() {
+  require('dotenv').config({ path: path.resolve(__dirname, '../../.env.local') });
+  const args = parseArgs(process.argv.slice(2));
+  const cfg = resolveCleanupDbConfig(process.env);
+  const pool = new Pool({
+    connectionString: cfg.connectionString,
+    ssl: false,
+    max: 2
+  });
 
   try {
-    // Step 1: Clear recommendation feedback
-    console.log('\n📋 Step 1: Clearing recommendation_feedback...');
-    const { rowCount: feedbackCleared } = await pool.query(
-      'DELETE FROM recommendation_feedback WHERE store_id = 1'
-    );
-    console.log(`   ✓ Deleted ${feedbackCleared} feedback rows`);
-
-    // Step 1.2: Reset weights of store_id = 1 to default values
-    console.log('\n📋 Step 1.2: Resetting ensemble_weights to baseline (α=0.40, β=0.25, γ=0.25, δ=0.10)...');
-    await pool.query(`
-      INSERT INTO ensemble_weights (store_id, alpha, beta, gamma, delta, updated_at)
-      VALUES (1, 0.400, 0.250, 0.250, 0.100, NOW())
-      ON CONFLICT (store_id) 
-      DO UPDATE SET alpha = 0.400, beta = 0.250, gamma = 0.250, delta = 0.100, updated_at = NOW()
-    `);
-    console.log('   ✓ Stored baseline weights successfully');
-
-    // Step 1.3: Reset weight history to baseline record only
-    console.log('\n📋 Step 1.3: Resetting ensemble_weights_history to a single baseline row...');
-    await pool.query('DELETE FROM ensemble_weights_history WHERE store_id = 1');
-    await pool.query(`
-      INSERT INTO ensemble_weights_history (store_id, alpha, beta, gamma, delta, feedback_count, trigger_type, created_at)
-      VALUES (1, 0.400, 0.250, 0.250, 0.100, 0, 'baseline', NOW())
-    `);
-    console.log('   ✓ Seeded fresh baseline weight history snapshot');
-
-    // Step 2: Verify seed data integrity
-    console.log('\n📋 Step 2: Verifying seed data integrity...\n');
-
-    // Check co_purchase_stats (Apriori)
-    const { rows: [aprioriStats] } = await pool.query(`
-      SELECT COUNT(*)::int AS pair_count, 
-             COALESCE(MAX(co_purchase_count), 0)::int AS max_freq
-      FROM co_purchase_stats WHERE store_id = 1
-    `);
-    const aprioriOk = aprioriStats.pair_count > 0;
-    console.log(`   ${aprioriOk ? '✅' : '❌'} Apriori (co_purchase_stats): ${aprioriStats.pair_count} pairs, max freq = ${aprioriStats.max_freq}`);
-    if (!aprioriOk) {
-      console.log('      ⚠ Run: node docs/chatbot/seed-product/seed-ml-benchmark.js --spec docs/chatbot/seed-product/benchmark-spec-v4.json --store-id 1 --seed 42 --confirm-rebuild');
+    const result = await runCleanup({
+      pool,
+      storeId: args.storeId,
+      dryRun: args.dryRun,
+      resetWeights: args.resetWeights
+    });
+    if (!result.ready) {
+      process.exitCode = 1;
     }
-
-    // Check item_similarity (CF)
-    const { rows: [cfStats] } = await pool.query(`
-      SELECT COUNT(*)::int AS pair_count,
-             ROUND(COALESCE(MAX(similarity), 0)::numeric, 4) AS max_sim
-      FROM item_similarity WHERE store_id = 1
-    `);
-    const cfOk = cfStats.pair_count > 0;
-    console.log(`   ${cfOk ? '✅' : '❌'} CF (item_similarity): ${cfStats.pair_count} pairs, max sim = ${cfStats.max_sim}`);
-    if (!cfOk) {
-      console.log('      ⚠ Run: node docs/chatbot/seed-product/seed-ml-benchmark.js --spec docs/chatbot/seed-product/benchmark-spec-v4.json --store-id 1 --seed 42 --confirm-rebuild');
-    }
-
-    // Check user_product_interaction (CF user data)
-    const { rows: [interactionStats] } = await pool.query(`
-      SELECT COUNT(DISTINCT user_id)::int AS user_count,
-             COUNT(*)::int AS total_rows
-      FROM user_product_interaction WHERE store_id = 1
-    `);
-    const interOk = interactionStats.user_count > 0;
-    console.log(`   ${interOk ? '✅' : '❌'} CF Interactions: ${interactionStats.user_count} users, ${interactionStats.total_rows} rows`);
-
-    // Check product_knowledge_base (RAG)
-    const { rows: [kbStats] } = await pool.query(`
-      SELECT COUNT(*)::int AS total,
-             COUNT(*) FILTER (WHERE is_in_stock = true)::int AS in_stock
-      FROM product_knowledge_base WHERE store_id = 1
-    `);
-    const kbOk = kbStats.total > 0;
-    console.log(`   ${kbOk ? '✅' : '❌'} Knowledge Base: ${kbStats.total} products (${kbStats.in_stock} in stock)`);
-    if (!kbOk) {
-      console.log('      ⚠ Restart chatbot service to trigger data sync');
-    }
-
-    // Top 5 co-purchase pairs (preview for demo)
-    if (aprioriOk) {
-      console.log('\n   🏆 Top 5 Apriori Pairs (for ACT 2 reference):');
-      const { rows: topPairs } = await pool.query(`
-        SELECT product_id_a, product_id_b, co_purchase_count
-        FROM co_purchase_stats
-        WHERE store_id = 1
-        ORDER BY co_purchase_count DESC
-        LIMIT 5
-      `);
-      for (const p of topPairs) {
-        console.log(`      [${p.co_purchase_count}x] Product #${p.product_id_a} ↔ #${p.product_id_b}`);
-      }
-    }
-
-    // Top 5 CF similarities (preview for demo)
-    if (cfOk) {
-      console.log('\n   🏆 Top 5 CF Similarities (for ACT 3 reference):');
-      const { rows: topSims } = await pool.query(`
-        SELECT item_a, item_b, ROUND(similarity::numeric, 4) AS sim, common_users
-        FROM item_similarity
-        WHERE store_id = 1
-        ORDER BY similarity DESC
-        LIMIT 5
-      `);
-      for (const s of topSims) {
-        console.log(`      [sim=${s.sim}] Product #${s.item_a} ↔ #${s.item_b} (${s.common_users} users)`);
-      }
-    }
-
-    // Step 3: Readiness checklist
-    const allOk = aprioriOk && cfOk && interOk && kbOk;
-    const elapsed = ((Date.now() - startTime) / 1000).toFixed(1);
-
-    console.log('\n' + '─'.repeat(55));
-    console.log(`\n${allOk ? '🎯' : '⚠️'} READINESS CHECKLIST (${elapsed}s)\n`);
-    console.log(`   ${aprioriOk ? '✅' : '❌'} Apriori data ready`);
-    console.log(`   ${cfOk ? '✅' : '❌'} CF similarities ready`);
-    console.log(`   ${interOk ? '✅' : '❌'} User interactions seeded`);
-    console.log(`   ${kbOk ? '✅' : '❌'} Knowledge base populated`);
-    console.log(`   ✅ Feedback table cleared (${feedbackCleared} rows removed)`);
-
-    if (allOk) {
-      console.log('\n   🎉 ALL SYSTEMS GO! Dashboard is clean, data is ready.');
-      console.log('   → Login as Customer ID 1-150 (Persona: Noi Tro Nau Lau)');
-      console.log('   → Open Dashboard Live Feed in a separate tab');
-      console.log('   → Follow the 4-ACT demo script\n');
-    } else {
-      console.log('\n   ⚠️ Some data is missing. Run the seed scripts listed above first.\n');
-    }
-
-  } catch (err) {
-    console.error('\n❌ Error:', err.message);
-    console.error(err.stack);
   } finally {
     await pool.end();
   }
 }
 
-cleanup();
+if (require.main === module) {
+  main().catch((err) => {
+    console.error(`Pre-demo cleanup failed: ${err.message}`);
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  NON_SIMULATED_PREDICATE,
+  SIMULATED_PREDICATE,
+  parseArgs,
+  resolveCleanupDbConfig,
+  queryFeedbackCounts,
+  runCleanup
+};
