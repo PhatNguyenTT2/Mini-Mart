@@ -30,3 +30,11 @@ python -m pip install -e ".[dev]"
 ruff check src tests && ruff format --check src tests
 pytest -q
 ```
+
+Latency benchmarks (`@pytest.mark.perf`, including the 5,000-candidate `< 20 ms` p95 gate) are skipped during default test runs on shared/busy hosts (e.g., while Docker containers and dev servers run). Run them explicitly on an idle host:
+
+```bash
+pytest -m perf -q
+# or
+RUN_PERF=1 pytest -m perf -q
+```

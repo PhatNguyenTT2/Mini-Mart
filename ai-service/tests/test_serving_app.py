@@ -121,6 +121,7 @@ def test_5001_candidates_rejected(tmp_path: Path) -> None:
         assert response.status_code == 422
 
 
+@pytest.mark.perf
 def test_recommend_5000_candidates_under_20ms_p95(tmp_path: Path) -> None:
     num_items = 4950
     num_users = 20

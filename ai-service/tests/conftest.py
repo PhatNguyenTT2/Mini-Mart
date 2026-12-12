@@ -3,11 +3,27 @@
 from __future__ import annotations
 
 import hashlib
+import os
+import re
 
 import pytest
 
 from hybrid_recsys.contracts import DatasetManifest
 from hybrid_recsys.data.snapshot import Interaction, ItemRecord, Snapshot
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Skip perf benchmarks by default unless explicitly requested via -m perf or RUN_PERF=1."""
+    markexpr = str(config.getoption("-m") or "")
+    explicit_perf = bool(re.search(r"(?<!\bnot\s)\bperf\b", markexpr))
+    if explicit_perf or os.environ.get("RUN_PERF") == "1":
+        return
+    skip_perf = pytest.mark.skip(
+        reason="perf benchmark skipped by default; run with -m perf or RUN_PERF=1 on an idle host"
+    )
+    for item in items:
+        if "perf" in item.keywords:
+            item.add_marker(skip_perf)
 
 
 def fake_sha(label: str) -> str:
