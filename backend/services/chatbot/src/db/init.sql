@@ -233,6 +233,11 @@ CREATE INDEX IF NOT EXISTS idx_feedback_source_action
 CREATE INDEX IF NOT EXISTS idx_feedback_dedup
     ON recommendation_feedback(user_id, product_id, store_id, action, source, created_at DESC);
 
+-- Prevent duplicate purchase attribution per (store, product, orderId)
+CREATE UNIQUE INDEX IF NOT EXISTS uq_feedback_purchase_order
+    ON recommendation_feedback (store_id, product_id, (metadata->>'orderId'))
+    WHERE action = 'purchased' AND metadata ? 'orderId';
+
 -- Ensemble weight configuration (per store, tunable)
 CREATE TABLE IF NOT EXISTS ensemble_weights (
     store_id BIGINT PRIMARY KEY,

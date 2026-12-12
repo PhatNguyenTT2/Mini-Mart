@@ -77,11 +77,13 @@ async function start() {
     const aiClient = new AIClient(process.env.AI_SERVICE_URL || 'http://localhost:8000');
 
     const HybridRecommendationService = require('./services/hybrid.service');
+    const AttributionService = require('./services/attribution.service');
     const SurfaceService = require('./services/surface.service');
     const SessionContextService = require('./services/session-context.service');
     const WeightLearner = require('./services/weight-learner');
 
     const hybridService = new HybridRecommendationService({ copurchaseRepo, cfService, pool, aiClient });
+    const attributionService = new AttributionService({ pool });
     const surfaceService = new SurfaceService({ aiClient, hybridService, apiClient, pool, copurchaseRepo });
     const sessionContextService = new SessionContextService();
     const weightLearner = new WeightLearner(pool);
@@ -97,50 +99,18 @@ async function start() {
 
     // 7. Subscribe to immediate events
     await eventBus.subscribe(SERVICE_NAME, EVENT.ORDER_COMPLETED, async (message) => {
-      // 1. Data ingestion (co-purchase stats)
       await dataIngestionService.handleOrderCompleted(message);
+      await attributionService.handleOrderEvent(message);
     });
 
-    // 2. Purchase attribution tracking (Phase 4 Task 5)
     await eventBus.subscribe(SERVICE_NAME, EVENT.ORDER_SHIPPING, async (message) => {
-      try {
-        const { customerId, storeId, items } = message.data || {};
-        if (!customerId || !items?.length) return;
-
-        const { rows } = await pool.query(`
-          SELECT DISTINCT ON (product_id) product_id, source
-          FROM recommendation_feedback
-          WHERE user_id = $1 AND store_id = $2
-            AND action != 'purchased'
-            AND created_at > NOW() - INTERVAL '24 hours'
-          ORDER BY product_id, created_at DESC
-        `, [customerId, storeId]);
-
-        if (rows.length === 0) return;
-
-        const recommendedMap = new Map(rows.map(r => [Number(r.product_id), r.source]));
-
-        let attributedCount = 0;
-        for (const item of items) {
-          const source = recommendedMap.get(Number(item.productId));
-          if (source) {
-            await hybridService.recordFeedback(
-              customerId, item.productId, storeId, source, 'purchased'
-            );
-            attributedCount++;
-          }
-        }
-
-        if (attributedCount > 0) {
-          logger.info({ customerId, storeId, attributedCount, totalItems: items.length },
-            'Purchase attribution: matched recommended products');
-        }
-      } catch (err) {
-        logger.warn({ err }, 'Purchase attribution tracking failed — non-critical');
-      }
+      await attributionService.handleOrderEvent(message);
     });
-    logger.info('Purchase attribution tracking registered (order.shipping)');
-    logger.info('Event subscriptions registered (order.completed)');
+
+    await eventBus.subscribe(SERVICE_NAME, EVENT.ORDER_CANCELLED, async (message) => {
+      await attributionService.handleOrderCancelled(message);
+    });
+    logger.info('Event & attribution subscriptions registered (order.completed, order.shipping, order.cancelled)');
 
     // 8. Create Express app
     const createApp = require('./app');

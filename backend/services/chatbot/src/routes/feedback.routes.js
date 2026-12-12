@@ -3,6 +3,39 @@ const jwt = require('jsonwebtoken');
 const logger = require('../../../../shared/common/logger');
 
 const VALID_SURFACES = new Set(['home', 'pdp', 'cart', 'substitute']);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function sanitizeFeedbackMetadata(rawMetadata, topLevelDwellTimeMs) {
+  const src = rawMetadata && typeof rawMetadata === 'object' && !Array.isArray(rawMetadata)
+    ? rawMetadata
+    : {};
+  const clean = {};
+
+  if (typeof src.surface === 'string' && VALID_SURFACES.has(src.surface)) {
+    clean.surface = src.surface;
+  }
+  if (typeof src.requestId === 'string') {
+    const rid = src.requestId.trim();
+    if (UUID_RE.test(rid)) {
+      clean.requestId = rid.toLowerCase();
+    }
+  }
+  if (src.position !== undefined && src.position !== null && src.position !== '') {
+    const pos = Number(src.position);
+    if (Number.isInteger(pos) && pos >= 1 && pos <= 50) {
+      clean.position = pos;
+    }
+  }
+  const dwellCandidate = src.dwellTimeMs !== undefined ? src.dwellTimeMs : topLevelDwellTimeMs;
+  if (dwellCandidate !== undefined && dwellCandidate !== null && dwellCandidate !== '') {
+    const dwell = Math.round(Number(dwellCandidate));
+    if (Number.isInteger(dwell) && dwell >= 0 && dwell <= 600000) {
+      clean.dwellTimeMs = dwell;
+    }
+  }
+
+  return Object.keys(clean).length > 0 ? clean : null;
+}
 
 function extractOptionalCustomerId(authHeader, fallbackToUserId = false) {
   if (!authHeader?.startsWith('Bearer ')) {
@@ -156,7 +189,7 @@ module.exports = function feedbackRoutes(hybridService, surfaceService = null) {
    */
   router.post('/feedback', async (req, res, next) => {
     try {
-      const { productId, storeId, source, action, sessionId, sequenceOrder, score, dwellTimeMs } = req.body || {};
+      const { productId, storeId, source, action, sessionId, sequenceOrder, score, dwellTimeMs, metadata } = req.body || {};
       const userId = extractOptionalCustomerId(req.headers.authorization, true);
 
       if (!productId || !storeId || !source || !action) {
@@ -182,6 +215,8 @@ module.exports = function feedbackRoutes(hybridService, surfaceService = null) {
         });
       }
 
+      const cleanMetadata = sanitizeFeedbackMetadata(metadata, dwellTimeMs);
+
       await hybridService.recordFeedback(
         userId || null,
         productId,
@@ -190,7 +225,7 @@ module.exports = function feedbackRoutes(hybridService, surfaceService = null) {
         action,
         sessionId || null,
         score ?? null,
-        dwellTimeMs ? { dwellTimeMs } : null,
+        cleanMetadata,
         sequenceOrder ? parseInt(sequenceOrder, 10) : 1
       );
 
