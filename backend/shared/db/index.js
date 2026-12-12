@@ -3,15 +3,8 @@ const logger = require('../common/logger');
 
 let _pool = null;
 
-/**
- * Create a PostgreSQL connection pool.
- * Supports 2 modes:
- *   1. DATABASE_URL (cloud: Supabase, Neon, etc.)
- *   2. POSTGRES_HOST/PORT/USER/PASSWORD (local Docker)
- */
-function createPool(dbName, customConnectionUrl) {
+function _buildPoolConfig(dbName, customConnectionUrl, { readOnly = false } = {}) {
   const databaseUrl = customConnectionUrl || process.env.DATABASE_URL;
-
   let poolConfig;
 
   if (databaseUrl) {
@@ -39,7 +32,10 @@ function createPool(dbName, customConnectionUrl) {
       idleTimeoutMillis: 10000,
       connectionTimeoutMillis: 10000
     };
-    logger.info({ host: url.hostname, db: database, ssl: useSSL }, 'PostgreSQL: using URL connection');
+    if (readOnly) {
+      poolConfig.options = '-c default_transaction_read_only=on';
+    }
+    logger.info({ host: url.hostname, db: database, ssl: useSSL, readOnly }, 'PostgreSQL: using URL connection');
   } else {
     // Local Docker mode
     poolConfig = {
@@ -48,13 +44,27 @@ function createPool(dbName, customConnectionUrl) {
       host: process.env.POSTGRES_HOST || 'localhost',
       port: parseInt(process.env.POSTGRES_PORT || '5432', 10),
       database: dbName || process.env.POSTGRES_DB,
-      max: 10,
+      max: readOnly ? 2 : 10,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 5000
     };
-    logger.info({ host: poolConfig.host, db: poolConfig.database }, 'PostgreSQL: using local connection');
+    if (readOnly) {
+      poolConfig.options = '-c default_transaction_read_only=on';
+    }
+    logger.info({ host: poolConfig.host, db: poolConfig.database, readOnly }, 'PostgreSQL: using local connection');
   }
 
+  return poolConfig;
+}
+
+/**
+ * Create a PostgreSQL connection pool.
+ * Supports 2 modes:
+ *   1. DATABASE_URL (cloud: Supabase, Neon, etc.)
+ *   2. POSTGRES_HOST/PORT/USER/PASSWORD (local Docker)
+ */
+function createPool(dbName, customConnectionUrl) {
+  const poolConfig = _buildPoolConfig(dbName, customConnectionUrl, { readOnly: false });
   const pool = new Pool(poolConfig);
 
   pool.on('error', (err) => {
@@ -62,6 +72,20 @@ function createPool(dbName, customConnectionUrl) {
   });
 
   _pool = pool;
+  return pool;
+}
+
+/**
+ * Create a secondary read-only PostgreSQL pool without overwriting the primary singleton pool.
+ */
+function createReadOnlyPool(dbName, customConnectionUrl) {
+  const poolConfig = _buildPoolConfig(dbName, customConnectionUrl, { readOnly: true });
+  const pool = new Pool(poolConfig);
+
+  pool.on('error', (err) => {
+    logger.error({ err, db: poolConfig.database }, 'Unexpected read-only PostgreSQL pool error');
+  });
+
   return pool;
 }
 
@@ -100,8 +124,10 @@ async function closePool(pool) {
     return;
   }
   await target.end();
-  _pool = null;
+  if (!pool || pool === _pool) {
+    _pool = null;
+  }
   logger.info('PostgreSQL pool closed');
 }
 
-module.exports = { createPool, runSQL, checkHealth, closePool };
+module.exports = { createPool, createReadOnlyPool, runSQL, checkHealth, closePool };

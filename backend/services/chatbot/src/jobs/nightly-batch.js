@@ -12,10 +12,16 @@
  */
 const cron = require('node-cron');
 const logger = require('../../../../shared/common/logger');
+const {
+    buildOrderBasketQuery,
+    computeCoPurchaseMetrics,
+    computePairRowMetrics
+} = require('../services/copurchase.metrics');
 
 class NightlyBatchPipeline {
-    constructor({ pool, hybridService, cfService, weightLearner, copurchaseRepo }) {
+    constructor({ pool, orderPool = null, hybridService, cfService, weightLearner, copurchaseRepo }) {
         this.pool = pool;
+        this.orderPool = orderPool;
         this.hybridService = hybridService;
         this.cfService = cfService;
         this.weightLearner = weightLearner;
@@ -130,88 +136,41 @@ class NightlyBatchPipeline {
     }
 
     /**
-     * Apriori in-memory computation.
-     * Computes support/confidence/lift for all co_purchase_stats pairs.
-     * Note: Uses local co_purchase_stats (populated via EventBus order.completed)
-     *       instead of cross-DB sale_order queries (which live in order_db).
+     * Apriori nightly recalculation using read-only order_db baskets.
+     * Excludes semantic_trap orders while retaining organic benchmark orders and
+     * newly created real demo orders (benchmark_kind IS NULL).
+     * Never overwrites product_order_frequency or co_purchase_stats if order_db
+     * cannot be read.
      */
     async _runApriori(storeId) {
-        let total = 0;
-        let freqRows = [];
-        let fetchedFromOrders = false;
+        if (!this.orderPool) {
+            logger.warn({ storeId }, 'Apriori: read-only order_db pool not configured — skipping recalculation to preserve existing tables');
+            return { skipped: true, reason: 'order_db_unavailable', pairsUpdated: 0, totalOrders: 0 };
+        }
 
-        // Try to fetch true total orders and product frequencies from transaction tables
+        let orderRows;
         try {
-            const { rows: [{ total_orders }] } = await this.pool.query(`
-                SELECT COUNT(DISTINCT order_id)::int AS total_orders
-                FROM (
-                    SELECT o.id AS order_id
-                    FROM sale_order o
-                    JOIN sale_order_detail d ON d.order_id = o.id
-                    WHERE o.store_id = $1
-                      AND o.status = 'delivered'
-                      AND o.payment_status = 'paid'
-                      AND d.product_id IS NOT NULL
-                    GROUP BY o.id
-                    HAVING COUNT(DISTINCT d.product_id) >= 2
-                ) q
-            `, [storeId]);
-            total = total_orders || 0;
-
-            const { rows: freqs } = await this.pool.query(`
-                SELECT d.product_id, $1::bigint AS store_id, COUNT(DISTINCT o.id)::int AS order_count
-                FROM sale_order o
-                JOIN sale_order_detail d ON d.order_id = o.id
-                WHERE o.store_id = $1
-                  AND o.status = 'delivered'
-                  AND o.payment_status = 'paid'
-                  AND d.product_id IS NOT NULL
-                GROUP BY d.product_id
-            `, [storeId]);
-            freqRows = freqs;
-            fetchedFromOrders = true;
-            logger.info({ storeId, totalOrders: total, productsWithFreq: freqRows.length }, 'Apriori: Successfully calculated metrics from transaction tables');
+            const basketSql = buildOrderBasketQuery({ organicOnly: false });
+            const res = await this.orderPool.query(basketSql, [storeId]);
+            orderRows = res.rows || [];
         } catch (err) {
-            logger.warn({ err, storeId }, 'Apriori: Failed to query transaction tables, falling back to local approximation');
+            logger.warn({ err: err.message, storeId }, 'Apriori: failed to query order_db — preserving existing product_order_frequency and co_purchase_stats');
+            return { skipped: true, reason: 'order_db_query_failed', pairsUpdated: 0, totalOrders: 0 };
         }
 
-        if (!fetchedFromOrders) {
-            // Safe fallback: Avoid using pair count (1770) as total orders.
-            // Estimate total orders using a non-poisoned seeded total_orders or fallback to max co-purchase stats
-            const { rows: [{ seeded_total_orders }] } = await this.pool.query(`
-                SELECT COALESCE(MAX(total_orders), 0)::int AS seeded_total_orders
-                FROM co_purchase_stats WHERE store_id = $1 AND total_orders > 0 AND total_orders != 1770
-            `, [storeId]);
+        const { totalOrders: total, productFreqs: freqMap } = computeCoPurchaseMetrics(orderRows, { minCount: 1 });
+        const freqRows = [...freqMap.entries()].map(([productId, orderCount]) => ({
+            product_id: productId,
+            store_id: storeId,
+            order_count: orderCount
+        }));
 
-            const { rows: [{ max_co_purchase }] } = await this.pool.query(`
-                SELECT COALESCE(MAX(co_purchase_count), 0)::int AS max_co_purchase
-                FROM co_purchase_stats WHERE store_id = $1
-            `, [storeId]);
-
-            total = seeded_total_orders || Math.max(max_co_purchase * 2, 10);
-
-            // Safe product frequency fallback: Do not sum co-occurrence pairs.
-            // Use MAX(co_purchase_count) as a strict lower bound for product occurrence.
-            const { rows: freqs } = await this.pool.query(`
-                SELECT product_id, $1::bigint AS store_id, MAX(co_purchase_count)::int AS order_count
-                FROM (
-                    SELECT product_id_a AS product_id, co_purchase_count
-                    FROM co_purchase_stats WHERE store_id = $1
-                    UNION ALL
-                    SELECT product_id_b AS product_id, co_purchase_count
-                    FROM co_purchase_stats WHERE store_id = $1
-                ) AS all_products
-                GROUP BY product_id
-            `, [storeId]);
-            freqRows = freqs;
+        if (total === 0) {
+            logger.warn({ storeId }, 'Apriori: 0 qualifying orders returned from order_db — skipping recalculation');
+            return { skipped: true, reason: 'no_valid_orders', pairsUpdated: 0, totalOrders: 0 };
         }
 
-        if (total === 0) return { pairsUpdated: 0, totalOrders: 0 };
-
-        const freqMap = new Map();
-        for (const r of freqRows) {
-            freqMap.set(`${r.product_id}-${r.store_id}`, r.order_count);
-        }
+        logger.info({ storeId, totalOrders: total, productsWithFreq: freqRows.length }, 'Apriori: calculated metrics from read-only order_db');
 
         // Upsert product_order_frequency
         const CHUNK = 500;
@@ -232,28 +191,25 @@ class NightlyBatchPipeline {
             `, cp);
         }
 
-        // Read pairs + compute metrics
+        // Read store pairs + compute shared metrics using all-valid-orders denominator
         const { rows: pairs } = await this.pool.query(
-            'SELECT id, product_id_a, product_id_b, store_id, co_purchase_count FROM co_purchase_stats'
+            'SELECT id, product_id_a, product_id_b, store_id, co_purchase_count FROM co_purchase_stats WHERE store_id = $1',
+            [storeId]
         );
 
         const updates = [];
         for (const pair of pairs) {
-            const countAB = pair.co_purchase_count;
-            const countA = freqMap.get(`${pair.product_id_a}-${pair.store_id}`) || 0;
-            const countB = freqMap.get(`${pair.product_id_b}-${pair.store_id}`) || 0;
-
-            const support = total > 0 ? countAB / total : 0;
-            const confidenceAB = countA > 0 ? countAB / countA : 0;
-            const confidenceBA = countB > 0 ? countAB / countB : 0;
-            const lift = (countA > 0 && countB > 0) ? (countAB * total) / (countA * countB) : 0;
+            const countAB = Number(pair.co_purchase_count) || 0;
+            const countA = freqMap.get(Number(pair.product_id_a)) || 0;
+            const countB = freqMap.get(Number(pair.product_id_b)) || 0;
+            const metrics = computePairRowMetrics(countAB, countA, countB, total);
 
             updates.push({
                 id: pair.id,
-                support: Math.round(support * 10000) / 10000,
-                confidenceAB: Math.round(confidenceAB * 10000) / 10000,
-                confidenceBA: Math.round(confidenceBA * 10000) / 10000,
-                lift: Math.round(lift * 100) / 100,
+                support: metrics.support,
+                confidenceAB: metrics.confidenceAB,
+                confidenceBA: metrics.confidenceBA,
+                lift: metrics.lift,
                 totalOrders: total
             });
         }

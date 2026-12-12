@@ -4,7 +4,7 @@ const http = require('http');
 const cron = require('node-cron');
 const { Server: SocketIO } = require('socket.io');
 const logger = require('../../../shared/common/logger');
-const { createPool, closePool } = require('../../../shared/db');
+const { createPool, createReadOnlyPool, closePool } = require('../../../shared/db');
 const eventBus = require('../../../shared/event-bus');
 const EVENT = require('../../../shared/event-bus/eventTypes');
 
@@ -39,7 +39,10 @@ async function start() {
     // 1. Database
     const pool = createPool('chatbot_db', process.env.CHATBOT_DATABASE_URL || process.env.DATABASE_URL);
     await initDatabase(pool);
-    logger.info('PostgreSQL connected');
+    const orderPool = process.env.ORDER_DATABASE_URL
+      ? createReadOnlyPool('order_db', process.env.ORDER_DATABASE_URL)
+      : null;
+    logger.info({ hasOrderPool: Boolean(orderPool) }, 'PostgreSQL connected');
 
     // 2. Event bus
     await eventBus.connect();
@@ -96,7 +99,7 @@ async function start() {
     // Phase 4: Nightly Batch Pipeline
     const NightlyBatchPipeline = require('./jobs/nightly-batch');
     const nightlyBatch = new NightlyBatchPipeline({
-      pool, hybridService, cfService, weightLearner, copurchaseRepo
+      pool, orderPool, hybridService, cfService, weightLearner, copurchaseRepo
     });
 
     // 7. Subscribe to immediate events
@@ -241,7 +244,10 @@ async function start() {
       io.close();
       server.close();
       await eventBus.close();
-      await closePool();
+      if (orderPool) {
+        await closePool(orderPool);
+      }
+      await closePool(pool);
       process.exit(0);
     };
 
