@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -14,14 +15,23 @@ from hybrid_recsys.serving.fixture import fixture_state, write_fixture_bundle, w
 pytestmark = pytest.mark.serving
 
 
-def _client(bundle: Path | None) -> TestClient:
-    return TestClient(create_app(Settings(bundle_path=bundle, order_database_url=None)))
+def _client(bundle: Path | None, *, model_card_path: Path | None = None) -> TestClient:
+    return TestClient(
+        create_app(
+            Settings(
+                bundle_path=bundle,
+                order_database_url=None,
+                model_card_path=model_card_path,
+            )
+        )
+    )
 
 
 def test_not_ready_without_bundle() -> None:
     with _client(None) as client:
         assert client.get("/health/live").status_code == 200
         assert client.get("/health/ready").status_code == 503
+        assert client.get("/model-card").status_code == 503
         response = client.post("/recommend", json={"store_id": 1, "candidate_product_ids": [101]})
         assert response.status_code == 503
 
@@ -176,3 +186,26 @@ def test_recommend_5000_candidates_under_20ms_p95(tmp_path: Path) -> None:
     exp_timings.sort()
     exp_p95 = exp_timings[int(0.95 * (len(exp_timings) - 1))]
     assert exp_p95 < 25.0, f"5000-candidate explain=True p95={exp_p95:.2f} exceeded 25ms"
+
+
+def test_model_card_contract(tmp_path: Path) -> None:
+    write_fixture_bundle(tmp_path / "bundle")
+    with _client(tmp_path / "bundle") as client:
+        res = client.get("/model-card")
+        assert res.status_code == 200
+        body = res.json()
+        assert body["model_version"] == "fixture"
+        assert body["bundle_id"]
+        assert body["store_id"] == 1
+        assert body["num_items"] == 12
+        assert body["num_users"] == 5
+        assert body["rule_weight_lambda"] == 0.5
+        assert body["offline_metrics"] is None
+
+    card_file = tmp_path / "model_card.json"
+    card_payload = {"source": "thesis-val", "NDCG@10": 0.0656}
+    card_file.write_text(json.dumps(card_payload), encoding="utf-8")
+    with _client(tmp_path / "bundle", model_card_path=card_file) as client:
+        res = client.get("/model-card")
+        assert res.status_code == 200
+        assert res.json()["offline_metrics"] == card_payload

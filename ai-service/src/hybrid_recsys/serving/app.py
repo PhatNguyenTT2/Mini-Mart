@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import time
@@ -9,7 +10,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse, Response
@@ -30,6 +31,7 @@ from hybrid_recsys.serving.runtime import HybridRuntime
 from hybrid_recsys.serving.schemas import (
     BoughtTogetherItem,
     HealthResponse,
+    ModelCardResponse,
     ProductRanking,
     RecommendRequest,
     RecommendResponse,
@@ -45,6 +47,7 @@ logger = logging.getLogger(__name__)
 class Settings:
     bundle_path: Path | None
     order_database_url: str | None
+    model_card_path: Path | None = None
     history_timeout_ms: int = 100
     history_ttl_seconds: float = 300.0
     host: str = "0.0.0.0"
@@ -54,15 +57,28 @@ class Settings:
     @classmethod
     def from_env(cls) -> Settings:
         bundle = os.environ.get("AI_MODEL_BUNDLE_PATH")
+        model_card = os.environ.get("AI_MODEL_CARD_PATH")
         return cls(
             bundle_path=Path(bundle) if bundle else None,
             order_database_url=os.environ.get("ORDER_DATABASE_URL") or None,
+            model_card_path=Path(model_card) if model_card else None,
             history_timeout_ms=int(os.environ.get("AI_HISTORY_TIMEOUT_MS", "100")),
             history_ttl_seconds=float(os.environ.get("AI_HISTORY_TTL_SECONDS", "300")),
             host=os.environ.get("AI_HOST", "0.0.0.0"),
             port=int(os.environ.get("AI_PORT", "8000")),
             workers=int(os.environ.get("AI_WORKERS", "1")),
         )
+
+
+def _load_offline_model_card(path: Path | None) -> dict[str, Any] | None:
+    if path is None or not path.is_file():
+        return None
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+        return loaded if isinstance(loaded, dict) else {"data": loaded}
+    except (OSError, ValueError) as error:
+        logger.warning("failed to read AI_MODEL_CARD_PATH (%s): %s", path, error)
+        return None
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -220,6 +236,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             in_catalog=True,
             bundle_id=runtime.bundle_id,
             inference_ms=round(elapsed * 1000, 3),
+        )
+
+    @application.get("/model-card", response_model=ModelCardResponse)
+    def model_card() -> ModelCardResponse:
+        runtime = cast(HybridRuntime | None, application.state.runtime)
+        if runtime is None:
+            raise HTTPException(status_code=503, detail="model bundle is not ready")
+        source = runtime.manifest.get("source")
+        dataset_id = source.get("dataset_id") if isinstance(source, dict) else None
+        return ModelCardResponse(
+            model_version=runtime.model_version,
+            bundle_id=runtime.bundle_id,
+            dataset_id=str(dataset_id) if dataset_id is not None else None,
+            store_id=int(runtime.store_id),
+            num_items=int(runtime.manifest.get("num_items", len(runtime.arrays.raw_item_ids))),
+            num_users=int(runtime.manifest.get("num_users", len(runtime.arrays.raw_user_ids))),
+            rule_weight_lambda=float(runtime.rule_weight_lambda),
+            offline_metrics=_load_offline_model_card(settings.model_card_path),
         )
 
     @application.get("/metrics")

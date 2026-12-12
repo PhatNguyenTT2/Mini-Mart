@@ -286,6 +286,7 @@ services:
     environment:
       - AI_PORT=8000
       - AI_MODEL_BUNDLE_PATH=/models/current
+      - AI_MODEL_CARD_PATH=${AI_MODEL_CARD_PATH:-}
       - ORDER_DATABASE_URL=${ORDER_DATABASE_URL:-$DATABASE_URL}
     ports:
       - "8000:8000"

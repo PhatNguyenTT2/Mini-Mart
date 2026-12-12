@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -98,3 +98,14 @@ class RelatedResponse(BaseModel):
     in_catalog: bool
     bundle_id: str
     inference_ms: float = Field(ge=0)
+
+
+class ModelCardResponse(BaseModel):
+    model_version: str
+    bundle_id: str
+    dataset_id: str | None = None
+    store_id: int
+    num_items: int
+    num_users: int
+    rule_weight_lambda: float
+    offline_metrics: dict[str, Any] | None = None
