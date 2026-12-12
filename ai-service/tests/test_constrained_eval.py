@@ -264,3 +264,70 @@ def test_ab_push_builder_assigns_single_arm_and_respects_no_mostpop() -> None:
         assert 1 <= row["metadata"]["position"] <= 5
         by_user_arms.setdefault(row["userId"], set()).add(row["metadata"]["arm"])
     assert all(len(arms) == 1 for arms in by_user_arms.values())
+
+
+def test_verify_s4_parity_enforces_strict_topk_and_gauc_tolerances(tmp_path: Path) -> None:
+    val_dir = tmp_path / "work" / "validation"
+    hybrid_ref = val_dir / "hybrid-l0.5-s42" / "result.json"
+    deep_ref = val_dir / "deep-s42" / "result.json"
+    base_metrics = {
+        "Hybrid": {"HR@10": 0.20, "NDCG@10": 0.065, "GAUC": 0.8384665672697466},
+        "Deep-only": {"HR@10": 0.09, "NDCG@10": 0.020, "GAUC": 0.8301560578140014},
+    }
+    refs = {
+        "Hybrid": (hybrid_ref, base_metrics["Hybrid"]),
+        "Deep-only": (deep_ref, base_metrics["Deep-only"]),
+    }
+
+    report = constrained_eval._verify_s4_parity(
+        refs,
+        {
+            "Hybrid": {
+                "HR@10": 0.20,
+                "NDCG@10": 0.065,
+                "GAUC": base_metrics["Hybrid"]["GAUC"] + 3e-8,
+            },
+            "Deep-only": {
+                "HR@10": 0.09,
+                "NDCG@10": 0.020,
+                "GAUC": base_metrics["Deep-only"]["GAUC"] + 3e-8,
+            },
+        },
+        val_cutoff=10,
+    )
+    assert report["verified"] is True
+    assert report["tolerance"] == 1e-9
+    assert report["gauc_tolerance"] == 1e-6
+
+    with pytest.raises(IntegrityError, match=r"Hybrid HR@10"):
+        constrained_eval._verify_s4_parity(
+            refs,
+            {
+                "Hybrid": {**base_metrics["Hybrid"], "HR@10": 0.20 + 2e-9},
+                "Deep-only": dict(base_metrics["Deep-only"]),
+            },
+            val_cutoff=10,
+        )
+
+    with pytest.raises(IntegrityError, match=r"Hybrid NDCG@10"):
+        constrained_eval._verify_s4_parity(
+            refs,
+            {
+                "Hybrid": {**base_metrics["Hybrid"], "NDCG@10": 0.065 + 2e-9},
+                "Deep-only": dict(base_metrics["Deep-only"]),
+            },
+            val_cutoff=10,
+        )
+
+    with pytest.raises(IntegrityError, match=r"Deep-only GAUC"):
+        constrained_eval._verify_s4_parity(
+            refs,
+            {
+                "Hybrid": dict(base_metrics["Hybrid"]),
+                "Deep-only": {
+                    **base_metrics["Deep-only"],
+                    "GAUC": base_metrics["Deep-only"]["GAUC"] + 2e-6,
+                },
+            },
+            val_cutoff=10,
+        )
