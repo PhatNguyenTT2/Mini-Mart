@@ -1,14 +1,17 @@
-import { ShoppingCart, Plus, Minus, X, Trash2 } from 'lucide-react';
+import { ShoppingCart, Plus, Minus, X, Trash2, Sparkles } from 'lucide-react';
 import { useCart } from '../../contexts/CartContext';
 import { Link, useNavigate } from 'react-router-dom';
-import { useState, Fragment, useEffect } from 'react';
+import { useState, Fragment, useEffect, lazy, Suspense } from 'react';
 import { Dialog, Transition } from '@headlessui/react';
 import couponService from '../../services/couponService';
 import orderService from '../../services/orderService';
 import { useAuth } from '../../contexts/AuthContext';
 import { useStore } from '../../contexts/StoreContext';
+import { useCartUpsell } from '../../hooks/useCartUpsell';
 import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
+
+const ProductCard = lazy(() => import('../Product/ProductCard').then(module => ({ default: module.ProductCard })));
 
 const formatVND = (amount) => {
   return new Intl.NumberFormat('vi-VN', {
@@ -20,6 +23,7 @@ const formatVND = (amount) => {
 export default function Cart() {
   const {
     cartItems,
+    addToCart,
     removeFromCart,
     updateQuantity,
     getCartTotal,
@@ -43,6 +47,13 @@ export default function Cart() {
   const { user } = useAuth();
   const { selectedStore } = useStore();
   const navigate = useNavigate();
+
+  const { items: upsellItems, loading: upsellLoading } = useCartUpsell({
+    storeId: selectedStore?.id,
+    cartItems,
+    enabled: cartItems.length > 0,
+    limit: 4
+  });
 
   const [savingDraft, setSavingDraft] = useState(false);
   const [couponInput, setCouponInput] = useState('');
@@ -392,6 +403,57 @@ export default function Cart() {
             </div>
           </div>
         </div>
+
+        {/* ── Cart Upsell Recommendations (Task 1.6) ── */}
+        {cartItems.length > 0 && (upsellLoading || upsellItems.length > 0) && (
+          <section id="cart-upsell-section" className="mt-10 pt-8 border-t border-gray-100">
+            <h2 className="text-xl font-bold text-gray-900 flex items-center gap-2 mb-5">
+              <Sparkles className="w-5 h-5 text-emerald-600" />
+              Mua thêm cho trọn bữa
+            </h2>
+            {upsellLoading && upsellItems.length === 0 ? (
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="h-64 bg-gray-100 rounded-xl animate-pulse" />
+                ))}
+              </div>
+            ) : (
+              <Suspense fallback={
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  {Array.from({ length: 4 }).map((_, i) => (
+                    <div key={i} className="h-64 bg-gray-100 rounded-xl animate-pulse" />
+                  ))}
+                </div>
+              }>
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  {upsellItems.map(item => (
+                    <ProductCard
+                      key={item.id}
+                      product={item}
+                      trackingSource={item.source || 'hybrid_ai'}
+                      surface="cart"
+                      reason={item.reason}
+                      reasonProductName={item.reasonProductName}
+                      onAddToCart={(p) => {
+                        const unitPrice = Number(p.unitPrice) || 0;
+                        const discountPct = Number(p.discountPercentage) || 0;
+                        const finalPrice = discountPct > 0 ? unitPrice * (1 - discountPct / 100) : unitPrice;
+                        addToCart({
+                          id: p.id,
+                          name: p.name,
+                          image: p.image,
+                          price: finalPrice,
+                          originalPrice: unitPrice,
+                          category: p.category?.name || p.categoryName || 'Uncategorized'
+                        }, 1);
+                      }}
+                    />
+                  ))}
+                </div>
+              </Suspense>
+            )}
+          </section>
+        )}
       </div>
 
       {/* Clear Cart Confirmation Modal */}

@@ -1,12 +1,17 @@
 import { Fragment } from 'react';
 import { Dialog, Transition } from '@headlessui/react';
-import { X, ShoppingCart, Trash2, Plus, Minus } from 'lucide-react';
+import { X, ShoppingCart, Trash2, Plus, Minus, Sparkles } from 'lucide-react';
 import { useCart } from '../../contexts/CartContext';
+import { useStore } from '../../contexts/StoreContext';
 import { Link, useNavigate } from 'react-router-dom';
+import { useCartUpsell } from '../../hooks/useCartUpsell';
+import chatFeedbackService from '../../services/chatFeedbackService';
+import { formatRecommendationReason } from '../../utils/recommendationReason';
 
 export const CartDrawer = () => {
   const { 
     cartItems, 
+    addToCart,
     isCartOpen, 
     setIsCartOpen, 
     keepCartOpen, 
@@ -15,7 +20,33 @@ export const CartDrawer = () => {
     updateQuantity,
     getCartTotal
   } = useCart();
+  const { selectedStore } = useStore();
   const navigate = useNavigate();
+
+  const { items: upsellItems, loading: upsellLoading } = useCartUpsell({
+    storeId: selectedStore?.id,
+    cartItems,
+    enabled: isCartOpen && cartItems.length > 0,
+    limit: 4
+  });
+
+  const handleQuickAddUpsell = (item) => {
+    const unitPrice = Number(item.unitPrice) || 0;
+    const discountPct = Number(item.discountPercentage) || 0;
+    const finalPrice = discountPct > 0 ? unitPrice * (1 - discountPct / 100) : unitPrice;
+    addToCart({
+      id: item.id,
+      name: item.name,
+      image: item.image,
+      price: finalPrice,
+      originalPrice: unitPrice,
+      category: item.category?.name || item.categoryName || 'Uncategorized'
+    }, 1);
+    keepCartOpen();
+    if (selectedStore?.id) {
+      chatFeedbackService.trackAddToCart(item.id, selectedStore.id, item.source || 'hybrid_ai');
+    }
+  };
 
   const formatVND = (amount) =>
     new Intl.NumberFormat('en-US', { style: 'currency', currency: 'VND' }).format(amount);
@@ -164,6 +195,71 @@ export const CartDrawer = () => {
                             </ul>
                           )}
                         </div>
+
+                        {/* ── Cart Upsell inside Drawer (Task 1.6) ── */}
+                        {cartItems.length > 0 && (upsellLoading || upsellItems.length > 0) && (
+                          <div id="cart-drawer-upsell" className="mt-8 pt-5 border-t border-gray-100">
+                            <h3 className="text-sm font-bold text-gray-800 flex items-center gap-1.5 mb-3">
+                              <Sparkles className="w-4 h-4 text-emerald-600" />
+                              Mua thêm cho trọn bữa
+                            </h3>
+                            {upsellLoading && upsellItems.length === 0 ? (
+                              <div className="space-y-2">
+                                {Array.from({ length: 2 }).map((_, i) => (
+                                  <div key={i} className="h-14 bg-gray-100 rounded-xl animate-pulse" />
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="space-y-2.5">
+                                {upsellItems.map(item => {
+                                  const reasonText = formatRecommendationReason(item.reason, item.reasonProductName);
+                                  const unitPrice = Number(item.unitPrice) || 0;
+                                  const discountPct = Number(item.discountPercentage) || 0;
+                                  const finalPrice = discountPct > 0 ? unitPrice * (1 - discountPct / 100) : unitPrice;
+                                  return (
+                                    <div
+                                      key={item.id}
+                                      className="flex items-center gap-2.5 p-2 rounded-xl border border-gray-100 bg-gray-50/60 hover:border-emerald-200 transition-colors"
+                                    >
+                                      <Link
+                                        to={`/product/${item.id}?ref=chat&src=${encodeURIComponent(item.source || 'hybrid_ai')}&surface=cart`}
+                                        onClick={() => setIsCartOpen(false)}
+                                        className="w-11 h-11 flex-shrink-0 rounded-lg bg-white border border-gray-100 flex items-center justify-center overflow-hidden"
+                                      >
+                                        {item.image ? (
+                                          <img src={item.image} alt={item.name} className="w-full h-full object-contain" />
+                                        ) : (
+                                          <ShoppingCart className="w-4 h-4 text-gray-300" />
+                                        )}
+                                      </Link>
+                                      <div className="flex-1 min-w-0">
+                                        {reasonText && (
+                                          <p className="text-[10px] font-medium text-emerald-700 truncate">{reasonText}</p>
+                                        )}
+                                        <Link
+                                          to={`/product/${item.id}?ref=chat&src=${encodeURIComponent(item.source || 'hybrid_ai')}&surface=cart`}
+                                          onClick={() => setIsCartOpen(false)}
+                                          className="text-xs font-semibold text-gray-800 hover:text-emerald-600 line-clamp-1"
+                                        >
+                                          {item.name}
+                                        </Link>
+                                        <p className="text-xs font-bold text-emerald-600">{formatVND(finalPrice)}</p>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleQuickAddUpsell(item)}
+                                        className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-600 hover:text-white text-xs font-semibold border border-emerald-200 transition-colors flex-shrink-0"
+                                      >
+                                        <Plus className="w-3.5 h-3.5" />
+                                        Thêm
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
 
