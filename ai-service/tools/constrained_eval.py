@@ -566,6 +566,7 @@ def _evaluate_single_rate(
     comparisons: dict[str, Any] = {}
     pairs = (
         ("hybrid_minus_deep_only", "Deep-only"),
+        ("hybrid_minus_rule_only", "Rule-only"),
         ("hybrid_minus_mostpop", "MostPop"),
     )
     for pair_key, baseline in pairs:
@@ -704,6 +705,7 @@ def render_markdown(payload: dict[str, Any]) -> str:
         )
         for pair_key, label in (
             ("hybrid_minus_deep_only", "Hybrid - Deep-only"),
+            ("hybrid_minus_rule_only", "Hybrid - Rule-only"),
             ("hybrid_minus_mostpop", "Hybrid - MostPop"),
         ):
             comp = rate_block["paired_comparisons"][pair_key]
@@ -713,6 +715,26 @@ def render_markdown(payload: dict[str, Any]) -> str:
                     f"| {label} | {metric_name} | {d['mean_delta']:+.4f} | "
                     f"[{d['ci_95_low']:+.4f}, {d['ci_95_high']:+.4f}] | {d['n_users']} |"
                 )
+
+        rule_comp = rate_block["paired_comparisons"]["hybrid_minus_rule_only"]
+        rule_notes: list[str] = []
+        for metric_name in (f"HR@{cutoff}", f"NDCG@{cutoff}"):
+            d = rule_comp[metric_name]
+            lo, hi = d["ci_95_low"], d["ci_95_high"]
+            if lo > 0.0:
+                rule_notes.append(
+                    f"{metric_name} 95% CI [{lo:+.4f}, {hi:+.4f}] is strictly above 0"
+                )
+            elif hi < 0.0:
+                rule_notes.append(
+                    f"{metric_name} 95% CI [{lo:+.4f}, {hi:+.4f}] is strictly below 0"
+                )
+            else:
+                rule_notes.append(
+                    f"{metric_name} 95% CI [{lo:+.4f}, {hi:+.4f}] includes 0 "
+                    f"(insufficient evidence that Hybrid exceeds Rule-only at @{cutoff})"
+                )
+        lines.extend(["", f"> **Hybrid vs Rule-only (`@{cutoff}`):** {'; '.join(rule_notes)}."])
 
         if "s4_val_verification" in rate_block:
             ver = rate_block["s4_val_verification"]

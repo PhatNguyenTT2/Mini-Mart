@@ -242,6 +242,11 @@ def test_lambda_zero_matches_deep_only(tmp_path: Path) -> None:
     comp = rate_block["paired_comparisons"]["hybrid_minus_deep_only"]
     assert comp["HR@2"]["mean_delta"] == 0.0
     assert comp["NDCG@2"]["mean_delta"] == 0.0
+    rule_comp = rate_block["paired_comparisons"]["hybrid_minus_rule_only"]
+    assert set(rule_comp) == {"baseline", "HR@2", "NDCG@2"}
+    md_text = (tmp_path / "out" / "constrained_eval.md").read_text(encoding="utf-8")
+    assert "Hybrid - Rule-only" in md_text
+    assert "Hybrid vs Rule-only (`@2`)" in md_text
 
 
 def test_ab_push_builder_assigns_single_arm_and_respects_no_mostpop() -> None:
