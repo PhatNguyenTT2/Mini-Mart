@@ -1,8 +1,9 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ShoppingCart, Minus, Plus, Package, Clock, AlertTriangle, Leaf } from 'lucide-react';
+import { ArrowLeft, ShoppingCart, Minus, Plus, Package, Clock, AlertTriangle, Leaf, Sparkles, RefreshCw } from 'lucide-react';
 import { Header } from '../components/Header';
 import Footer from '../components/Footer/Footer';
+import api from '../services/api';
 import productService from '../services/productService';
 import { useCart } from '../contexts/CartContext';
 import { useStore } from '../contexts/StoreContext';
@@ -46,44 +47,166 @@ export default function ProductDetail() {
   const [descExpanded, setDescExpanded] = useState(false);
 
   const [relatedProducts, setRelatedProducts] = useState([]);
+  const [boughtTogether, setBoughtTogether] = useState([]);
+  const [similarProducts, setSimilarProducts] = useState([]);
+  const [substitutes, setSubstitutes] = useState([]);
+  const [relatedSource, setRelatedSource] = useState('hybrid_ai');
 
   useEffect(() => {
+    let cancelled = false;
+
+    const hydrateWithInventory = (list, inventoryMap) => {
+      if (!inventoryMap) return list;
+      return list
+        .map(item => {
+          const inv = inventoryMap.get(Number(item.id));
+          return {
+            ...item,
+            quantityOnShelf: inv ? inv.quantityOnShelf : 0,
+            discountPercentage: inv ? inv.discountPercentage : (item.discountPercentage || 0)
+          };
+        })
+        .filter(item => item.quantityOnShelf > 0);
+    };
+
     const fetchData = async () => {
       setLoading(true);
       setError(null);
+      setQuantity(1);
+      setBoughtTogether([]);
+      setSimilarProducts([]);
+      setSubstitutes([]);
+      setRelatedProducts([]);
       try {
         const storeId = selectedStore?.id || 1;
 
-        // Parallel fetch: Catalog + Inventory
-        const [productRes, batchRes] = await Promise.all([
+        // Parallel fetch: Catalog + Inventory batches + Store summary
+        const [productRes, batchRes, invRes] = await Promise.all([
           productService.getProductById(productId),
-          productService.getProductBatches(storeId, productId)
+          productService.getProductBatches(storeId, productId),
+          productService.getStoreInventorySummary(storeId).catch(() => null)
         ]);
+        if (cancelled) return;
 
         const fetchedProduct = productRes?.data?.product || null;
+        const onShelf = Number(batchRes?.data?.totalOnShelf || 0);
+        const isOos = onShelf <= 0;
         setProduct(fetchedProduct);
         setBatches(batchRes?.data?.batches || []);
-        setTotalOnShelf(batchRes?.data?.totalOnShelf || 0);
+        setTotalOnShelf(onShelf);
 
-        if (fetchedProduct?.category?.id || fetchedProduct?.categoryId) {
-          const catId = fetchedProduct?.category?.id || fetchedProduct?.categoryId;
+        let inventoryMap = null;
+        if (Array.isArray(invRes?.data)) {
+          inventoryMap = new Map(
+            invRes.data.map(inv => [
+              Number(inv.productId),
+              {
+                quantityOnShelf: Number(inv.quantityOnShelf) || 0,
+                discountPercentage: Number(inv.discountPercentage) || 0
+              }
+            ])
+          );
+        }
+
+        const catId = fetchedProduct?.category?.id || fetchedProduct?.categoryId;
+        let fetchedBought = [];
+        let fetchedSimilar = [];
+
+        try {
+          const relatedRes = await api.get(`/chatbot/related/${productId}`, {
+            params: { storeId, k: 12, surface: isOos ? 'substitute' : 'pdp' }
+          });
+          if (cancelled) return;
+          const relData = relatedRes?.data?.data || {};
+          const rawBought = relData.boughtTogether || [];
+          const rawSimilar = relData.similar || [];
+          setRelatedSource(relData.source || 'hybrid_ai');
+
+          const candidateIds = [
+            ...rawBought.map(item => Number(item.productId)),
+            ...rawSimilar.map(item => Number(item.productId))
+          ].filter(id => Number.isInteger(id) && id > 0 && id !== Number(productId));
+
+          if (candidateIds.length > 0) {
+            const hydratedList = await productService.getProductsByIds(candidateIds);
+            if (cancelled) return;
+            const prodMap = new Map(hydratedList.map(p => [Number(p.id), p]));
+
+            fetchedBought = hydrateWithInventory(
+              rawBought
+                .map(item => {
+                  const p = prodMap.get(Number(item.productId));
+                  return p ? { ...p, confidence: item.confidence } : null;
+                })
+                .filter(Boolean),
+              inventoryMap
+            );
+
+            fetchedSimilar = hydrateWithInventory(
+              rawSimilar
+                .map(item => {
+                  const p = prodMap.get(Number(item.productId));
+                  return p ? { ...p, similarity: item.similarity } : null;
+                })
+                .filter(Boolean),
+              inventoryMap
+            );
+
+            setBoughtTogether(fetchedBought.slice(0, 5));
+            setSimilarProducts(fetchedSimilar.slice(0, 5));
+          }
+        } catch (relErr) {
+          console.error('Failed to fetch /chatbot/related, falling back to category', relErr);
+        }
+
+        let categoryInStock = [];
+        const sameCatSimilar = fetchedSimilar.filter(
+          p => catId && Number(p.category?.id || p.categoryId) === Number(catId)
+        );
+        const needCategoryFallback = (fetchedBought.length === 0 && fetchedSimilar.length === 0)
+          || (isOos && sameCatSimilar.length < 4);
+
+        if (catId && needCategoryFallback) {
           try {
-            const relatedRes = await productService.getProductsByCategory(catId);
-            const rProducts = relatedRes?.data?.products || relatedRes?.products || [];
-            // Filter out current product and get max 5
-            setRelatedProducts(rProducts.filter(p => p.id !== Number(productId)).slice(0, 5));
+            const catRes = await productService.getProductsByCategory(catId);
+            if (cancelled) return;
+            const rawCat = catRes?.data?.products || catRes?.products || [];
+            categoryInStock = hydrateWithInventory(
+              rawCat.filter(p => Number(p.id) !== Number(productId)),
+              inventoryMap
+            );
+            if (fetchedBought.length === 0 && fetchedSimilar.length === 0) {
+              setRelatedProducts(categoryInStock.slice(0, 5));
+            }
           } catch (rErr) {
-            console.error('Failed to fetch related products', rErr);
+            console.error('Failed to fetch category products', rErr);
           }
         }
+
+        if (isOos) {
+          const picked = [];
+          const seenIds = new Set([Number(productId)]);
+          for (const item of [...sameCatSimilar, ...categoryInStock, ...fetchedSimilar]) {
+            const itemId = Number(item.id);
+            if (seenIds.has(itemId)) continue;
+            seenIds.add(itemId);
+            picked.push(item);
+            if (picked.length >= 4) break;
+          }
+          setSubstitutes(picked);
+        }
       } catch (err) {
+        if (cancelled) return;
         console.error('Failed to fetch product detail:', err);
         setError(err.response?.status === 404 ? 'not_found' : 'error');
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
     fetchData();
+    return () => {
+      cancelled = true;
+    };
   }, [productId, selectedStore]);
 
   // Compute best price from batches (lowest discounted price)
@@ -389,6 +512,44 @@ export default function ProductDetail() {
               </p>
             )}
 
+            {/* ── Out-of-Stock Substitute Recommendations (Task 1.5) ── */}
+            {isOutOfStock && substitutes.length > 0 && (
+              <div
+                id="pdp-substitutes-section"
+                className="mt-6 bg-amber-50/70 border border-amber-200 rounded-2xl p-4"
+              >
+                <div className="flex items-center gap-2 mb-3">
+                  <RefreshCw className="w-4 h-4 text-amber-600" />
+                  <h3 className="text-sm font-bold text-amber-900">Sản phẩm thay thế còn hàng</h3>
+                </div>
+                <Suspense fallback={<div className="h-32 bg-amber-100/50 rounded-xl animate-pulse" />}>
+                  <div className="grid grid-cols-2 gap-3">
+                    {substitutes.map((sub) => (
+                      <ProductCard
+                        key={sub.id}
+                        product={sub}
+                        trackingSource={relatedSource === 'hybrid_ai' ? 'hybrid_ai' : 'content'}
+                        surface="substitute"
+                        reason="Sản phẩm thay thế tương tự"
+                        onAddToCart={(p) => {
+                          addToCart({
+                            id: p.id,
+                            name: p.name,
+                            image: p.image,
+                            price: p.discountPercentage > 0
+                              ? p.unitPrice * (1 - p.discountPercentage / 100)
+                              : p.unitPrice,
+                            originalPrice: p.unitPrice,
+                            category: p.category?.name || p.categoryName || 'Uncategorized',
+                          });
+                        }}
+                      />
+                    ))}
+                  </div>
+                </Suspense>
+              </div>
+            )}
+
             {/* ── Product Description ── */}
             <div className="mt-8 border-t border-gray-100 pt-6">
               <h3 className="text-lg font-bold text-gray-800 mb-3">Product Description</h3>
@@ -407,8 +568,92 @@ export default function ProductDetail() {
           </div>
         </div>
 
-        {/* Related Products Section */}
-        {relatedProducts.length > 0 && (
+        {/* ── Bought Together & Similar Products (Task 1.4) ── */}
+        {boughtTogether.length > 0 && (
+          <section id="pdp-bought-together-section" className="mt-16 pt-10 border-t border-gray-100">
+            <h2 className="text-2xl font-bold text-gray-800 mb-6 flex items-center gap-2">
+              <ShoppingCart className="w-6 h-6 text-amber-600" />
+              Thường được mua cùng
+            </h2>
+            <Suspense fallback={
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <div key={i} className="h-64 bg-gray-100 rounded-xl animate-pulse" />
+                ))}
+              </div>
+            }>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                {boughtTogether.map(relProduct => (
+                  <ProductCard
+                    key={relProduct.id}
+                    product={relProduct}
+                    trackingSource="apriori"
+                    surface="pdp"
+                    reason={
+                      relProduct.confidence > 0
+                        ? `${Math.round(relProduct.confidence * 100)}% khách mua cùng`
+                        : 'Thường mua cùng'
+                    }
+                    onAddToCart={(p) => {
+                      addToCart({
+                        id: p.id,
+                        name: p.name,
+                        image: p.image,
+                        price: p.discountPercentage > 0
+                          ? p.unitPrice * (1 - p.discountPercentage / 100)
+                          : p.unitPrice,
+                        originalPrice: p.unitPrice,
+                        category: p.category?.name || p.categoryName || 'Uncategorized',
+                      });
+                    }}
+                  />
+                ))}
+              </div>
+            </Suspense>
+          </section>
+        )}
+
+        {similarProducts.length > 0 && (
+          <section id="pdp-similar-section" className="mt-12 pt-10 border-t border-gray-100">
+            <h2 className="text-2xl font-bold text-gray-800 mb-6 flex items-center gap-2">
+              <Sparkles className="w-6 h-6 text-emerald-600" />
+              Sản phẩm tương tự
+            </h2>
+            <Suspense fallback={
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <div key={i} className="h-64 bg-gray-100 rounded-xl animate-pulse" />
+                ))}
+              </div>
+            }>
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                {similarProducts.map(relProduct => (
+                  <ProductCard
+                    key={relProduct.id}
+                    product={relProduct}
+                    trackingSource={relatedSource === 'hybrid_ai' ? 'hybrid_ai' : 'content'}
+                    surface="pdp"
+                    onAddToCart={(p) => {
+                      addToCart({
+                        id: p.id,
+                        name: p.name,
+                        image: p.image,
+                        price: p.discountPercentage > 0
+                          ? p.unitPrice * (1 - p.discountPercentage / 100)
+                          : p.unitPrice,
+                        originalPrice: p.unitPrice,
+                        category: p.category?.name || p.categoryName || 'Uncategorized',
+                      });
+                    }}
+                  />
+                ))}
+              </div>
+            </Suspense>
+          </section>
+        )}
+
+        {/* Fallback Related Products Section when /related fails or returns empty */}
+        {boughtTogether.length === 0 && similarProducts.length === 0 && relatedProducts.length > 0 && (
           <section className="mt-16 pt-10 border-t border-gray-100">
             <h2 className="text-2xl font-bold text-gray-800 mb-6">You Might Also Like</h2>
             <Suspense fallback={
@@ -423,6 +668,7 @@ export default function ProductDetail() {
                   <ProductCard
                     key={relProduct.id}
                     product={relProduct}
+                    surface="pdp"
                     onAddToCart={(p) => {
                       addToCart({
                         id: p.id,
