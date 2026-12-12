@@ -426,6 +426,22 @@ class AIClient {
     }
   }
 
+  async getModelCard(timeoutMs = 2000) {
+    const effectiveTimeoutMs = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+      ? Number(timeoutMs)
+      : 2000;
+    try {
+      const res = await fetch(`${this.baseUrl}/model-card`, {
+        signal: AbortSignal.timeout(effectiveTimeoutMs)
+      });
+      if (!res.ok) return null;
+      return await res.json();
+    } catch (err) {
+      logger.warn({ err: err.message }, 'AIClient /model-card request failed');
+      return null;
+    }
+  }
+
   getState() {
     const formatBreaker = (b) => ({
       state: b.state,

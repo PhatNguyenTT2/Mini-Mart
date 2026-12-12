@@ -241,4 +241,24 @@ describe('AIClient production contract', () => {
       candidateProductIds: [11]
     })).resolves.toHaveLength(1);
   });
+
+  it('fetches GET /model-card and returns null on error without tripping /recommend breaker', async () => {
+    const client = new AIClient('http://ai:8000', { failureThreshold: 1 });
+    global.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ bundle_id: 'abc123', rule_weight_lambda: 0.5, offline_metrics: null })
+    });
+
+    const card = await client.getModelCard();
+    expect(card).toEqual({ bundle_id: 'abc123', rule_weight_lambda: 0.5, offline_metrics: null });
+    expect(global.fetch).toHaveBeenCalledWith(
+      'http://ai:8000/model-card',
+      expect.objectContaining({ signal: expect.any(Object) })
+    );
+
+    global.fetch.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+    await expect(client.getModelCard()).resolves.toBeNull();
+    expect(client.getState().endpoints.recommend.state).toBe('CLOSED');
+    expect(client.getState().endpoints.related.state).toBe('CLOSED');
+  });
 });

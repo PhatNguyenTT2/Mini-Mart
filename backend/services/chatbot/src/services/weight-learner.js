@@ -48,20 +48,27 @@ class WeightLearner {
             : { alpha: 0.40, beta: 0.25, gamma: 0.25, delta: 0.10 };
 
         // Step 2: Query conversion rates per source (last 30 days)
-        // Data Isolation: Exclude 'organic' source to prevent Data Poisoning
+        // Data Isolation: Exclude 'organic' source and cancelled purchases to prevent Data Poisoning
         const { rows: feedbackStats } = await this.pool.query(`
             SELECT 
                 source,
                 COUNT(*) FILTER (WHERE action = 'recommended') AS recommended,
-                COUNT(*) FILTER (WHERE action = 'purchased') AS purchased,
+                COUNT(*) FILTER (
+                    WHERE action = 'purchased'
+                      AND COALESCE(metadata->>'cancelled', 'false') <> 'true'
+                ) AS purchased,
                 COUNT(*) FILTER (WHERE action = 'clicked') AS clicked,
                 COUNT(*) FILTER (WHERE action = 'added_to_cart') AS added_to_cart,
-                COUNT(*) FILTER (WHERE action = 'hovered') AS hovered
+                COUNT(*) FILTER (WHERE action = 'hovered') AS hovered,
+                COUNT(*) FILTER (WHERE COALESCE(metadata->>'simulated', 'false') = 'true') AS simulated_count
             FROM recommendation_feedback
             WHERE store_id = $1 AND created_at > NOW() - INTERVAL '30 days'
               AND source IN ('content', 'cf', 'apriori')
             GROUP BY source
         `, [storeId]);
+
+        const usedSimulated = feedbackStats.some(r => Number(r.simulated_count || 0) > 0);
+        const effectiveTriggerType = usedSimulated ? 'simulated' : triggerType;
 
         // Organic ratio monitoring (non-blocking warning if organic feedback dominates >80%)
         try {
@@ -91,7 +98,14 @@ class WeightLearner {
         if (totalFeedback < MIN_FEEDBACK_COUNT) {
             logger.info({ storeId, totalFeedback, minRequired: MIN_FEEDBACK_COUNT },
                 'WeightLearner: Not enough feedback — keeping current weights');
-            return { oldWeights: current, newWeights: current, feedbackCount: totalFeedback, skipped: true };
+            return {
+                oldWeights: current,
+                newWeights: current,
+                feedbackCount: totalFeedback,
+                skipped: true,
+                triggerType: effectiveTriggerType,
+                usedSimulated
+            };
         }
 
         // Staleness check: Skip if no new interactions in last 24h
@@ -102,12 +116,20 @@ class WeightLearner {
               AND created_at > NOW() - INTERVAL '24 hours'
               AND source IN ('content', 'cf', 'apriori')
               AND action != 'recommended'
+              AND NOT (action = 'purchased' AND COALESCE(metadata->>'cancelled', 'false') = 'true')
         `, [storeId]);
 
         if (fresh_count === 0) {
             logger.info({ storeId, totalFeedback },
                 'WeightLearner: No fresh feedback in last 24h — keeping current weights');
-            return { oldWeights: current, newWeights: current, feedbackCount: totalFeedback, skipped: true };
+            return {
+                oldWeights: current,
+                newWeights: current,
+                feedbackCount: totalFeedback,
+                skipped: true,
+                triggerType: effectiveTriggerType,
+                usedSimulated
+            };
         }
 
         // Step 3: Compute conversion rates
@@ -145,12 +167,26 @@ class WeightLearner {
         if (totalWeightedConversions < MIN_CONVERSED_SCORE) {
             logger.info({ storeId, totalWeightedConversions, minRequired: MIN_CONVERSED_SCORE },
                 'WeightLearner: Insufficient conversion signals — keeping current weights');
-            return { oldWeights: current, newWeights: current, feedbackCount: totalFeedback, skipped: true };
+            return {
+                oldWeights: current,
+                newWeights: current,
+                feedbackCount: totalFeedback,
+                skipped: true,
+                triggerType: effectiveTriggerType,
+                usedSimulated
+            };
         }
 
         if (totalRate === 0) {
             logger.info({ storeId }, 'WeightLearner: Zero conversion rate — keeping current');
-            return { oldWeights: current, newWeights: current, feedbackCount: totalFeedback, skipped: true };
+            return {
+                oldWeights: current,
+                newWeights: current,
+                feedbackCount: totalFeedback,
+                skipped: true,
+                triggerType: effectiveTriggerType,
+                usedSimulated
+            };
         }
 
         // Step 4: Compute new weights (normalize rates, keep δ separate)
@@ -194,7 +230,7 @@ class WeightLearner {
                     (store_id, alpha, beta, gamma, delta, feedback_count, trigger_type)
                 VALUES ($1, $2, $3, $4, $5, $6, $7)
             `, [storeId, newWeights.alpha, newWeights.beta, newWeights.gamma,
-                newWeights.delta, totalFeedback, triggerType]);
+                newWeights.delta, totalFeedback, effectiveTriggerType]);
         } catch (histErr) {
             logger.warn({ histErr }, 'WeightLearner: Failed to log history (non-critical)');
         }
@@ -204,10 +240,19 @@ class WeightLearner {
             old: current,
             new: newWeights,
             conversionRates,
-            totalFeedback
+            totalFeedback,
+            triggerType: effectiveTriggerType,
+            usedSimulated
         }, 'WeightLearner: Weights adjusted');
 
-        return { oldWeights: current, newWeights, feedbackCount: totalFeedback, skipped: false };
+        return {
+            oldWeights: current,
+            newWeights,
+            feedbackCount: totalFeedback,
+            skipped: false,
+            triggerType: effectiveTriggerType,
+            usedSimulated
+        };
     }
 }
 

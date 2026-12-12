@@ -1,7 +1,36 @@
 const express = require('express');
-const router = express.Router();
 const logger = require('../../../../shared/common/logger');
 const { verifyToken, requirePermission } = require('../../../../shared/auth-middleware');
+
+const VALID_STATS_SURFACES = new Set(['all', 'home', 'pdp', 'cart', 'substitute', 'chat']);
+const VALID_SIMULATED_MODES = new Set(['exclude', 'only', 'include']);
+const VALID_STREAM_SOURCES = new Set(['hybrid_ai', 'content', 'cf', 'apriori', 'session', 'organic']);
+const SIMULATED_SOURCES = new Set(['hybrid_ai', 'apriori', 'content', 'cf']);
+const SIMULATED_ACTIONS = new Set(['recommended', 'clicked']);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function buildSurfaceAndSimulatedClauses(surface, simulated, initialParams = []) {
+    const params = [...initialParams];
+    const clauses = [];
+
+    if (surface === 'chat') {
+        clauses.push(`COALESCE(metadata->>'surface', '') = ''`);
+    } else if (surface !== 'all') {
+        params.push(surface);
+        clauses.push(`metadata->>'surface' = $${params.length}`);
+    }
+
+    if (simulated === 'exclude') {
+        clauses.push(`COALESCE(metadata->>'simulated', 'false') <> 'true'`);
+    } else if (simulated === 'only') {
+        clauses.push(`metadata->>'simulated' = 'true'`);
+    }
+
+    return {
+        sql: clauses.length > 0 ? ' AND ' + clauses.join(' AND ') : '',
+        params
+    };
+}
 
 /**
  * Stats/Monitoring routes — Phase 4 Observability
@@ -9,9 +38,10 @@ const { verifyToken, requirePermission } = require('../../../../shared/auth-midd
  * Provides CTR (Click-Through Rate) and CVR (Conversion Rate) metrics
  * plus latency breakdown for bottleneck identification.
  *
- * @param {object} deps - { pool, hybridService, nightlyBatch }
+ * @param {object} deps - { pool, hybridService, nightlyBatch, weightLearner }
  */
 module.exports = function statsRoutes({ pool, hybridService, nightlyBatch, weightLearner }) {
+    const router = express.Router();
 
     // EventSource cannot send headers, so the live stream may pass the JWT as ?token=
     router.use('/stats/feedback-stream/live', (req, res, next) => {
@@ -24,22 +54,30 @@ module.exports = function statsRoutes({ pool, hybridService, nightlyBatch, weigh
     router.use('/admin', verifyToken, requirePermission('manager_setting'));
 
     /**
-     * GET /api/chatbot/stats/recommendations?storeId=1&days=30
+     * GET /api/chatbot/stats/recommendations?storeId=1&days=30&surface=all&simulated=exclude
      * Aggregated recommendation performance metrics
      */
     router.get('/stats/recommendations', async (req, res, next) => {
         try {
             const storeId = parseInt(req.query.storeId) || 1;
             const days = parseInt(req.query.days) || 30;
+            const rawSurface = typeof req.query.surface === 'string' ? req.query.surface : 'all';
+            const surface = VALID_STATS_SURFACES.has(rawSurface) ? rawSurface : 'all';
+            const rawSimulated = typeof req.query.simulated === 'string' ? req.query.simulated : 'exclude';
+            const simulated = VALID_SIMULATED_MODES.has(rawSimulated) ? rawSimulated : 'exclude';
 
-            // Action counts
+            const filterDays = buildSurfaceAndSimulatedClauses(surface, simulated, [storeId, days]);
+
+            // Action counts (exclude cancelled purchases per S1)
             const { rows: actionStats } = await pool.query(`
                 SELECT action, COUNT(*)::int AS count
                 FROM recommendation_feedback
                 WHERE store_id = $1 AND created_at > NOW() - INTERVAL '1 day' * $2
                   AND source != 'organic'
+                  AND NOT (action = 'purchased' AND COALESCE(metadata->>'cancelled', 'false') = 'true')
+                  ${filterDays.sql}
                 GROUP BY action
-            `, [storeId, days]);
+            `, filterDays.params);
 
             const actionMap = {};
             for (const r of actionStats) {
@@ -54,26 +92,33 @@ module.exports = function statsRoutes({ pool, hybridService, nightlyBatch, weigh
 
             // Source breakdown (with optional sourceFilter)
             const sourceFilter = req.query.sourceFilter; // 'all', 'ai', or specific source
-            let sourceQuery = `
+            const sourceFilterState = buildSurfaceAndSimulatedClauses(surface, simulated, [storeId, days]);
+            let sourceWhere = `
+                WHERE store_id = $1 AND created_at > NOW() - INTERVAL '1 day' * $2
+                  ${sourceFilterState.sql}
+            `;
+            const sourceParams = [...sourceFilterState.params];
+            if (sourceFilter === 'ai') {
+                sourceWhere += ` AND source != 'organic'`;
+            } else if (sourceFilter && sourceFilter !== 'all') {
+                sourceParams.push(sourceFilter);
+                sourceWhere += ` AND source = $${sourceParams.length}`;
+            }
+
+            const { rows: sourceStats } = await pool.query(`
                 SELECT source,
                     COUNT(*) FILTER (WHERE action = 'recommended')::int AS recommended,
                     COUNT(*) FILTER (WHERE action = 'hovered')::int AS hovered,
                     COUNT(*) FILTER (WHERE action = 'clicked')::int AS clicked,
                     COUNT(*) FILTER (WHERE action = 'added_to_cart')::int AS added_to_cart,
-                    COUNT(*) FILTER (WHERE action = 'purchased')::int AS purchased
+                    COUNT(*) FILTER (
+                        WHERE action = 'purchased'
+                          AND COALESCE(metadata->>'cancelled', 'false') <> 'true'
+                    )::int AS purchased
                 FROM recommendation_feedback
-                WHERE store_id = $1 AND created_at > NOW() - INTERVAL '1 day' * $2
-            `;
-            const sourceParams = [storeId, days];
-            if (sourceFilter === 'ai') {
-                sourceQuery += ` AND source != 'organic'`;
-            } else if (sourceFilter && sourceFilter !== 'all') {
-                sourceParams.push(sourceFilter);
-                sourceQuery += ` AND source = $3`;
-            }
-            sourceQuery += ` GROUP BY source`;
-
-            const { rows: sourceStats } = await pool.query(sourceQuery, sourceParams);
+                ${sourceWhere}
+                GROUP BY source
+            `, sourceParams);
 
             const sourceBreakdown = {};
             for (const r of sourceStats) {
@@ -90,6 +135,66 @@ module.exports = function statsRoutes({ pool, hybridService, nightlyBatch, weigh
                 };
             }
 
+            // Surface x source breakdown (with null on zero denominator and non-cancelled revenue)
+            const { rows: surfaceRows } = await pool.query(`
+                SELECT
+                    CASE WHEN COALESCE(metadata->>'surface', '') = '' THEN 'chat' ELSE metadata->>'surface' END AS surface,
+                    source,
+                    COUNT(*) FILTER (WHERE action = 'recommended')::int AS recommended,
+                    COUNT(*) FILTER (WHERE action = 'clicked')::int AS clicked,
+                    COUNT(*) FILTER (WHERE action = 'added_to_cart')::int AS added_to_cart,
+                    COUNT(*) FILTER (
+                        WHERE action = 'purchased'
+                          AND COALESCE(metadata->>'cancelled', 'false') <> 'true'
+                    )::int AS purchased,
+                    COALESCE(
+                        SUM((metadata->>'revenue')::numeric) FILTER (
+                            WHERE action = 'purchased'
+                              AND COALESCE(metadata->>'cancelled', 'false') <> 'true'
+                              AND metadata->>'revenue' ~ '^-?[0-9]+(\\.[0-9]+)?$'
+                        ),
+                        0
+                    )::float8 AS revenue
+                FROM recommendation_feedback
+                WHERE store_id = $1 AND created_at > NOW() - INTERVAL '1 day' * $2
+                  AND source != 'organic'
+                  ${filterDays.sql}
+                GROUP BY 1, source
+                ORDER BY 1 ASC, source ASC
+            `, filterDays.params);
+
+            const bySurface = surfaceRows.map(r => ({
+                surface: r.surface,
+                source: r.source,
+                recommended: r.recommended,
+                clicked: r.clicked,
+                addedToCart: r.added_to_cart,
+                purchased: r.purchased,
+                revenue: Number(r.revenue) || 0,
+                ctr: r.recommended > 0 ? Math.round((r.clicked / r.recommended) * 10000) / 10000 : null,
+                atcRate: r.clicked > 0 ? Math.round((r.added_to_cart / r.clicked) * 10000) / 10000 : null,
+                cvr: r.clicked > 0 ? Math.round((r.purchased / r.clicked) * 10000) / 10000 : null
+            }));
+
+            // 7-day non-cancelled attributed revenue matching current filters
+            const filter7d = buildSurfaceAndSimulatedClauses(surface, simulated, [storeId]);
+            const { rows: revenueRows } = await pool.query(`
+                SELECT COALESCE(
+                    SUM((metadata->>'revenue')::numeric) FILTER (
+                        WHERE action = 'purchased'
+                          AND COALESCE(metadata->>'cancelled', 'false') <> 'true'
+                          AND metadata->>'revenue' ~ '^-?[0-9]+(\\.[0-9]+)?$'
+                    ),
+                    0
+                )::float8 AS revenue_7d
+                FROM recommendation_feedback
+                WHERE store_id = $1
+                  AND created_at > NOW() - INTERVAL '7 days'
+                  AND source != 'organic'
+                  ${filter7d.sql}
+            `, filter7d.params);
+            const revenue7d = Number(revenueRows?.[0]?.revenue_7d) || 0;
+
             // Current weights
             const weights = hybridService ? hybridService.getWeights() : null;
 
@@ -99,7 +204,7 @@ module.exports = function statsRoutes({ pool, hybridService, nightlyBatch, weigh
             res.json({
                 success: true,
                 data: {
-                    period: { days, storeId },
+                    period: { days, storeId, surface, simulated },
                     funnel: {
                         totalRecommended,
                         totalHovered,
@@ -118,6 +223,8 @@ module.exports = function statsRoutes({ pool, hybridService, nightlyBatch, weigh
                             ? Math.round((totalPurchased / totalRecommended) * 10000) / 10000 : 0
                     },
                     sourceBreakdown,
+                    bySurface,
+                    revenue7d,
                     currentWeights: weights,
                     lastBatchRun: batchStatus?.lastRunAt || null,
                     batchResult: batchStatus?.lastResult || null
@@ -125,6 +232,32 @@ module.exports = function statsRoutes({ pool, hybridService, nightlyBatch, weigh
             });
         } catch (err) {
             next(err);
+        }
+    });
+
+    /**
+     * GET /api/chatbot/stats/model-card
+     * Runtime metadata and optional offline benchmark metrics from ai-service (view_reports)
+     */
+    router.get('/stats/model-card', async (req, res, next) => {
+        try {
+            const aiClient = hybridService?.aiClient;
+            if (!aiClient?.getModelCard) {
+                return res.status(503).json({
+                    success: false,
+                    error: { message: 'AI model card service unavailable' }
+                });
+            }
+            const card = await aiClient.getModelCard();
+            if (!card) {
+                return res.status(503).json({
+                    success: false,
+                    error: { message: 'AI model card unavailable' }
+                });
+            }
+            return res.json({ success: true, data: card });
+        } catch (err) {
+            return next(err);
         }
     });
 
@@ -226,6 +359,8 @@ module.exports = function statsRoutes({ pool, hybridService, nightlyBatch, weigh
                     if (match) productName = match[1];
                 }
 
+                const meta = data.metadata && typeof data.metadata === 'object' ? data.metadata : {};
+                const parsedPos = Number(meta.position);
                 const enrichedData = {
                     id: data.id,
                     userId: data.userId ? parseInt(data.userId) : null,
@@ -235,6 +370,11 @@ module.exports = function statsRoutes({ pool, hybridService, nightlyBatch, weigh
                     action: data.action,
                     sessionId: data.sessionId,
                     score: data.score != null ? parseFloat(data.score) : null,
+                    surface: typeof meta.surface === 'string' && meta.surface ? meta.surface : null,
+                    position: Number.isInteger(parsedPos) && parsedPos > 0 ? parsedPos : null,
+                    simulated: String(meta.simulated) === 'true',
+                    revenue: meta.revenue != null && Number.isFinite(Number(meta.revenue)) ? Number(meta.revenue) : null,
+                    cancelled: String(meta.cancelled) === 'true',
                     createdAt: data.createdAt,
                     productName
                 };
@@ -258,8 +398,8 @@ module.exports = function statsRoutes({ pool, hybridService, nightlyBatch, weigh
     });
 
     /**
-     * GET /api/chatbot/stats/feedback-stream?storeId=1&limit=50&source=content&recency=1h
-     * Recent recommendation interactions for live dashboard (filtered by source and recency)
+     * GET /api/chatbot/stats/feedback-stream?storeId=1&limit=50&source=content&recency=1h&simulated=exclude
+     * Recent recommendation interactions for live dashboard (filtered by source, recency, and simulated)
      */
     router.get('/stats/feedback-stream', async (req, res, next) => {
         try {
@@ -267,6 +407,8 @@ module.exports = function statsRoutes({ pool, hybridService, nightlyBatch, weigh
             const limit = Math.min(parseInt(req.query.limit) || 50, 100);
             const source = req.query.source;
             const recency = req.query.recency;
+            const rawSimulated = typeof req.query.simulated === 'string' ? req.query.simulated : 'exclude';
+            const simulated = VALID_SIMULATED_MODES.has(rawSimulated) ? rawSimulated : 'exclude';
 
             const RECENCY_MAP = {
                 '30m': '30 minutes',
@@ -277,7 +419,7 @@ module.exports = function statsRoutes({ pool, hybridService, nightlyBatch, weigh
 
             let query = `
                 SELECT rf.id, rf.user_id, rf.product_id, rf.source, rf.action,
-                       rf.recommendation_score, rf.created_at,
+                       rf.recommendation_score, rf.metadata, rf.created_at,
                        pkb.content AS product_info
                 FROM recommendation_feedback rf
                 LEFT JOIN product_knowledge_base pkb
@@ -286,9 +428,15 @@ module.exports = function statsRoutes({ pool, hybridService, nightlyBatch, weigh
             `;
             const params = [storeId];
 
-            if (source && source !== 'all' && ['content', 'cf', 'apriori', 'session', 'organic'].includes(source)) {
+            if (source && source !== 'all' && VALID_STREAM_SOURCES.has(source)) {
                 params.push(source);
                 query += ` AND rf.source = $${params.length}`;
+            }
+
+            if (simulated === 'exclude') {
+                query += ` AND COALESCE(rf.metadata->>'simulated', 'false') <> 'true'`;
+            } else if (simulated === 'only') {
+                query += ` AND rf.metadata->>'simulated' = 'true'`;
             }
 
             if (recency && recency !== 'all' && RECENCY_MAP[recency]) {
@@ -310,6 +458,8 @@ module.exports = function statsRoutes({ pool, hybridService, nightlyBatch, weigh
                     const match = r.product_info.match(/Sản phẩm "([^"]+)"/);
                     if (match) productName = match[1];
                 }
+                const meta = r.metadata && typeof r.metadata === 'object' ? r.metadata : {};
+                const parsedPos = Number(meta.position);
                 return {
                     id: r.id,
                     userId: r.user_id,
@@ -317,7 +467,12 @@ module.exports = function statsRoutes({ pool, hybridService, nightlyBatch, weigh
                     productName,
                     source: r.source,
                     action: r.action,
-                    score: r.recommendation_score ? Number(r.recommendation_score) : null,
+                    score: r.recommendation_score != null ? Number(r.recommendation_score) : null,
+                    surface: typeof meta.surface === 'string' && meta.surface ? meta.surface : null,
+                    position: Number.isInteger(parsedPos) && parsedPos > 0 ? parsedPos : null,
+                    simulated: String(meta.simulated) === 'true',
+                    revenue: meta.revenue != null && Number.isFinite(Number(meta.revenue)) ? Number(meta.revenue) : null,
+                    cancelled: String(meta.cancelled) === 'true',
                     createdAt: r.created_at
                 };
             });
@@ -541,9 +696,13 @@ module.exports = function statsRoutes({ pool, hybridService, nightlyBatch, weigh
                 success: true,
                 data: {
                     ...result,
+                    triggerType: result.triggerType || (result.usedSimulated ? 'simulated' : 'manual'),
+                    usedSimulated: Boolean(result.usedSimulated),
                     message: result.skipped
                         ? `Skipped: only ${result.feedbackCount} feedbacks (need ${20})`
-                        : 'Weights updated and cache refreshed'
+                        : result.usedSimulated
+                            ? 'Weights updated from simulated data and cache refreshed'
+                            : 'Weights updated and cache refreshed'
                 }
             });
         } catch (err) {
@@ -582,8 +741,161 @@ module.exports = function statsRoutes({ pool, hybridService, nightlyBatch, weigh
     });
 
     /**
+     * POST /api/chatbot/admin/simulated-feedback
+     * Bulk insert simulated offline A/B feedback in a single SQL statement (no dedup, no SSE)
+     */
+    router.post('/admin/simulated-feedback', async (req, res, next) => {
+        try {
+            const storeId = req.body?.storeId !== undefined ? Number(req.body.storeId) : 1;
+            const items = req.body?.items;
+
+            if (!Number.isInteger(storeId) || storeId <= 0) {
+                return res.status(400).json({
+                    success: false,
+                    error: { message: 'Valid positive storeId is required' }
+                });
+            }
+            if (!Array.isArray(items) || items.length === 0 || items.length > 1000) {
+                return res.status(400).json({
+                    success: false,
+                    error: { message: 'items must be a non-empty array with at most 1000 entries' }
+                });
+            }
+
+            const validatedRows = [];
+            for (let idx = 0; idx < items.length; idx++) {
+                const raw = items[idx] || {};
+                const userId = Number(raw.userId);
+                const productId = Number(raw.productId);
+                const source = raw.source;
+                const action = raw.action;
+                const rawMeta = raw.metadata && typeof raw.metadata === 'object' ? raw.metadata : {};
+                const arm = typeof (rawMeta.arm ?? raw.arm) === 'string'
+                    ? (rawMeta.arm ?? raw.arm).trim()
+                    : '';
+                const requestId = typeof (rawMeta.requestId ?? raw.requestId) === 'string'
+                    ? (rawMeta.requestId ?? raw.requestId).trim()
+                    : '';
+                const position = Number(rawMeta.position ?? raw.position);
+                const score = raw.score === undefined || raw.score === null ? null : Number(raw.score);
+
+                if (
+                    raw.revenue !== undefined ||
+                    raw.orderId !== undefined ||
+                    rawMeta.revenue !== undefined ||
+                    rawMeta.orderId !== undefined
+                ) {
+                    return res.status(400).json({
+                        success: false,
+                        error: { message: `items[${idx}]: revenue and orderId are forbidden on simulated feedback` }
+                    });
+                }
+                if (!Number.isInteger(userId) || userId < 1 || userId > 5000) {
+                    return res.status(400).json({
+                        success: false,
+                        error: { message: `items[${idx}]: userId must be an integer in 1..5000` }
+                    });
+                }
+                if (!Number.isInteger(productId) || productId <= 0) {
+                    return res.status(400).json({
+                        success: false,
+                        error: { message: `items[${idx}]: productId must be a positive integer` }
+                    });
+                }
+                if (!SIMULATED_SOURCES.has(source)) {
+                    return res.status(400).json({
+                        success: false,
+                        error: { message: `items[${idx}]: invalid source ${source}` }
+                    });
+                }
+                if (!SIMULATED_ACTIONS.has(action)) {
+                    return res.status(400).json({
+                        success: false,
+                        error: { message: `items[${idx}]: action must be recommended or clicked` }
+                    });
+                }
+                if (score !== null && !Number.isFinite(score)) {
+                    return res.status(400).json({
+                        success: false,
+                        error: { message: `items[${idx}]: score must be finite or null` }
+                    });
+                }
+                if (!arm || arm.length > 40) {
+                    return res.status(400).json({
+                        success: false,
+                        error: { message: `items[${idx}]: metadata.arm is required` }
+                    });
+                }
+                if (!UUID_RE.test(requestId)) {
+                    return res.status(400).json({
+                        success: false,
+                        error: { message: `items[${idx}]: valid UUID requestId is required` }
+                    });
+                }
+                if (!Number.isInteger(position) || position < 1 || position > 5) {
+                    return res.status(400).json({
+                        success: false,
+                        error: { message: `items[${idx}]: position must be an integer in 1..5` }
+                    });
+                }
+
+                validatedRows.push({
+                    userId,
+                    productId,
+                    source,
+                    action,
+                    score,
+                    metadata: {
+                        simulated: true,
+                        surface: 'home',
+                        arm,
+                        requestId: requestId.toLowerCase(),
+                        position
+                    }
+                });
+            }
+
+            const valuesSql = [];
+            const queryParams = [];
+            for (const row of validatedRows) {
+                const base = queryParams.length;
+                queryParams.push(
+                    row.userId,
+                    row.productId,
+                    storeId,
+                    row.source,
+                    row.action,
+                    row.score,
+                    JSON.stringify(row.metadata)
+                );
+                valuesSql.push(
+                    `($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5}, $${base + 6}, $${base + 7}::jsonb)`
+                );
+            }
+
+            const insertResult = await pool.query(
+                `
+                INSERT INTO recommendation_feedback
+                    (user_id, product_id, store_id, source, action, recommendation_score, metadata)
+                VALUES ${valuesSql.join(', ')}
+                `,
+                queryParams
+            );
+
+            return res.status(201).json({
+                success: true,
+                data: {
+                    insertedCount: insertResult.rowCount ?? validatedRows.length
+                }
+            });
+        } catch (err) {
+            return next(err);
+        }
+    });
+
+    /**
      * POST /api/chatbot/admin/reset-demo
-     * Reset recommendation feedback and weights to baseline (Admin only)
+     * Reset real recommendation feedback and weights to baseline (preserves simulated rows)
      */
     router.post('/admin/reset-demo', async (req, res, next) => {
         let client;
@@ -593,9 +905,9 @@ module.exports = function statsRoutes({ pool, hybridService, nightlyBatch, weigh
 
             await client.query('BEGIN');
 
-            // 1. Clear recommendation feedback
+            // 1. Clear real recommendation feedback (preserve offline simulated benchmark rows)
             const { rowCount: feedbackCleared } = await client.query(
-                'DELETE FROM recommendation_feedback WHERE store_id = $1',
+                `DELETE FROM recommendation_feedback WHERE store_id = $1 AND COALESCE(metadata->>'simulated', 'false') <> 'true'`,
                 [storeId]
             );
 
