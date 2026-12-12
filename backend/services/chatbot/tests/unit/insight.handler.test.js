@@ -14,7 +14,7 @@ describe('InsightHandler & ChatService RBAC routing', () => {
       getReorderSuggestions: jest.fn().mockResolvedValue({
         asOfSales: '2026-12-03',
         asOfInventory: '2026-12-12',
-        summary: { outOfStockCount: 2, lowStockCount: 5 },
+        summary: { outOfStockCount: 2, outOfStockNoForecastCount: 283, lowStockCount: 5 },
         items: Array.from({ length: 8 }, (_, idx) => ({
           productId: 100 + idx,
           productName: `San pham ${idx + 1}`,
@@ -62,6 +62,7 @@ describe('InsightHandler & ChatService RBAC routing', () => {
     expect(reorder.content).toContain('/reports/insights?tab=reorder');
     expect(reorder.content).toContain('2026-12-03');
     expect(reorder.content).toContain('2026-12-12');
+    expect(reorder.content).toContain('283 SP hết hàng nhưng danh mục không có bán trong tuần gần nhất. Không đề xuất nhập tự động.');
     expect(reorder.content).toContain('5. **San pham 5**');
     expect(reorder.content).not.toContain('6. **San pham 6**');
 

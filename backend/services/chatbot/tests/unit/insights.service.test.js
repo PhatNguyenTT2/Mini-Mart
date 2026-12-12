@@ -60,6 +60,19 @@ describe('InsightsService (Phase 3)', () => {
           avg_daily_demand: 1,
           units_last_8w: 8,
           selected_method: 'naive'
+        },
+        {
+          product_id: 30,
+          product_name: 'OOS Zero Forecast Item',
+          category_id: 3,
+          category_name: 'Mi',
+          unit_price: 5000,
+          forecast_weekly: 0,
+          sigma_weekly: 0,
+          sigma_daily: 0,
+          avg_daily_demand: 0,
+          units_last_8w: 0,
+          selected_method: 'naive'
         }
       ]
     });
@@ -67,7 +80,8 @@ describe('InsightsService (Phase 3)', () => {
       success: true,
       data: [
         { productId: '10', quantityOnHand: 2, quantityOnShelf: 2, quantityReserved: 0 },
-        { productId: '20', quantityOnHand: 0, quantityOnShelf: 0, quantityReserved: 0 }
+        { productId: '20', quantityOnHand: 0, quantityOnShelf: 0, quantityReserved: 0 },
+        { productId: '30', quantityOnHand: 0, quantityOnShelf: 0, quantityReserved: 0 }
       ]
     });
     apiClient.getActiveBatches.mockResolvedValue({
@@ -84,7 +98,9 @@ describe('InsightsService (Phase 3)', () => {
     expect(result.asOfInventory).toBe('2026-12-12');
     expect(result.leadTimeDays).toBe(7);
     expect(result.summary.outOfStockCount).toBe(1);
+    expect(result.summary.outOfStockNoForecastCount).toBe(1);
     expect(result.summary.lowStockCount).toBe(1);
+    expect(result.items).toHaveLength(2);
     // OOS sorted strictly first
     expect(result.items[0].productId).toBe(20);
     expect(result.items[0].status).toBe('out_of_stock');

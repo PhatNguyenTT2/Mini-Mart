@@ -121,10 +121,17 @@ class InsightsService {
         const sqrtL = Math.sqrt(L);
 
         const candidates = [];
+        let outOfStockNoForecastCount = 0;
         for (const prod of ai.products || []) {
             const productId = Number(prod.product_id);
             const forecastWeekly = Math.max(0, Number(prod.forecast_weekly || 0));
-            if (!(forecastWeekly > 0)) continue;
+            const inv = invMap.get(productId) || { currentStock: 0, onHand: 0, onShelf: 0 };
+            if (!(forecastWeekly > 0)) {
+                if (inv.currentStock <= 0) {
+                    outOfStockNoForecastCount += 1;
+                }
+                continue;
+            }
 
             const sigmaWeekly = Math.max(0, Number(prod.sigma_weekly || 0));
             const sigmaDaily = Number.isFinite(Number(prod.sigma_daily))
@@ -134,7 +141,6 @@ class InsightsService {
                 ? Math.max(0, Number(prod.avg_daily_demand))
                 : forecastWeekly / 7;
 
-            const inv = invMap.get(productId) || { currentStock: 0, onHand: 0, onShelf: 0 };
             const currentStock = inv.currentStock;
             const forecastLeadTime = forecastWeekly * (L / 7);
             const safetyStock = Z_SCORE_95 * sigmaDaily * sqrtL;
@@ -200,6 +206,7 @@ class InsightsService {
             summary: {
                 totalNeedingReorder: candidates.length,
                 outOfStockCount,
+                outOfStockNoForecastCount,
                 lowStockCount: candidates.length - outOfStockCount,
                 totalUnitsToOrder,
                 estimatedCost

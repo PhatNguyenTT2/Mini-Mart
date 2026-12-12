@@ -435,6 +435,15 @@ export const StoreInsights = () => {
             </div>
           </div>
 
+          {(reorderData.summary?.outOfStockNoForecastCount || 0) > 0 && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 text-sm text-amber-900 flex items-center gap-2.5">
+              <Info size={17} className="text-amber-600 flex-shrink-0" />
+              <span>
+                <strong>{reorderData.summary.outOfStockNoForecastCount}</strong> SP hết hàng nhưng danh mục không có bán trong tuần gần nhất. Không đề xuất nhập tự động.
+              </span>
+            </div>
+          )}
+
           <div className="bg-white border border-gray-200 rounded-xl p-4 flex flex-col md:flex-row gap-3 md:items-center md:justify-between">
             <div className="flex flex-wrap items-center gap-2">
               <input

@@ -55,10 +55,17 @@ class InsightHandler {
                 return `${idx + 1}. **${item.productName}** (${stockLabel}) — Nên nhập **${item.needToOrder} sp** (mức đặt lại ${item.reorderPoint}, dự kiến ${formatVnd(item.estimatedCost)})`;
             });
 
+            const noForecastCount = Number(data.summary?.outOfStockNoForecastCount || 0);
+            const noForecastNote = noForecastCount > 0
+                ? `\n_${noForecastCount} SP hết hàng nhưng danh mục không có bán trong tuần gần nhất. Không đề xuất nhập tự động._\n`
+                : '';
+
             return {
                 content:
                     `📦 **Top ${items.length} sản phẩm ưu tiên nhập hàng** (hết hàng **${data.summary?.outOfStockCount || 0}**, sắp thiếu **${data.summary?.lowStockCount || 0}**)\n` +
-                    `_Bán hàng organic đến ${salesDate} | Tồn kho ${invDate}_\n\n` +
+                    `_Bán hàng organic đến ${salesDate} | Tồn kho ${invDate}_\n` +
+                    noForecastNote +
+                    `\n` +
                     lines.join('\n') +
                     `\n\n[Xem chi tiết đề xuất nhập hàng](/reports/insights?tab=reorder)`,
                 model: 'system-insights',
