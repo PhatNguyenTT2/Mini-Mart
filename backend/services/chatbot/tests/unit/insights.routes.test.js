@@ -128,4 +128,47 @@ describe('insights.routes (RBAC & validation)', () => {
       .set('Authorization', `Bearer ${managerToken}`);
     expect(unavailableRes.status).toBe(503);
   });
+
+  test('G3: ignores ?storeId query override and uses JWT storeId; rejects missing storeId with 403', async () => {
+    const app = buildApp(mockService);
+    const store1Manager = makeToken(['view_reports', 'manage_inventory']);
+    mockService.getReorderSuggestions.mockResolvedValue({ storeId: 1, items: [] });
+    mockService.getTrendsAndRisks.mockResolvedValue({ storeId: 1, categories: [] });
+    mockService.getComboSuggestions.mockResolvedValue({ storeId: 1, combos: [] });
+    mockService.applyBatchDiscount.mockResolvedValue({ batchId: 42, discountPercentage: 20 });
+
+    const r1 = await request(app)
+      .get('/api/chatbot/insights/reorder?storeId=2')
+      .set('Authorization', `Bearer ${store1Manager}`);
+    expect(r1.status).toBe(200);
+    expect(mockService.getReorderSuggestions).toHaveBeenCalledWith(1, expect.any(Object));
+
+    const r2 = await request(app)
+      .get('/api/chatbot/insights/trends?storeId=2')
+      .set('Authorization', `Bearer ${store1Manager}`);
+    expect(r2.status).toBe(200);
+    expect(mockService.getTrendsAndRisks).toHaveBeenCalledWith(1, expect.any(Object));
+
+    const r3 = await request(app)
+      .get('/api/chatbot/insights/combos?storeId=2')
+      .set('Authorization', `Bearer ${store1Manager}`);
+    expect(r3.status).toBe(200);
+    expect(mockService.getComboSuggestions).toHaveBeenCalledWith(1, expect.any(Object));
+
+    const r4 = await request(app)
+      .post('/api/chatbot/insights/batches/42/discount?storeId=2')
+      .set('Authorization', `Bearer ${store1Manager}`)
+      .send({ discountPercentage: 20 });
+    expect(r4.status).toBe(200);
+    expect(mockService.applyBatchDiscount).toHaveBeenCalledWith(1, 42, 20, expect.any(Object));
+
+    const noStoreToken = jwt.sign(
+      { id: 9, role: 'Store Manager', permissions: ['view_reports', 'manage_inventory'] },
+      JWT_SECRET
+    );
+    const forbidden = await request(app)
+      .get('/api/chatbot/insights/reorder')
+      .set('Authorization', `Bearer ${noStoreToken}`);
+    expect(forbidden.status).toBe(403);
+  });
 });
