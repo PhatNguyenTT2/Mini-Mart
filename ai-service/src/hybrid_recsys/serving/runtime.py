@@ -111,7 +111,10 @@ class HybridRuntime:
         if known:
             dense = np.asarray([i for _, i in known], dtype=np.int64)
             user = self.user_vector(user_id, dense_history)
-            deep = self._items64[dense] @ user
+            if dense.size > len(self._items64) // 4:
+                deep = (self._items64 @ user)[dense]
+            else:
+                deep = self._items64[dense] @ user
             contexts = set(dense_history)
             if context_product_id is not None and context_product_id in self.item_index:
                 contexts.add(self.item_index[context_product_id])

@@ -9,6 +9,8 @@
  */
 const logger = require('../../../../shared/common/logger');
 
+const MAX_CANDIDATES = 5000;
+
 class AIClient {
   constructor(baseUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000', options = {}) {
     this.baseUrl = baseUrl.replace(/\/$/, '');
@@ -64,6 +66,44 @@ class AIClient {
       return null;
     }
 
+    let normalizedStoreId;
+    let normalizedCandidates;
+    let normalizedUserId;
+    let normalizedPersona;
+    let normalizedContext;
+
+    try {
+      normalizedStoreId = Number(storeId);
+      normalizedCandidates = candidateProductIds.map(Number);
+      if (!Number.isInteger(normalizedStoreId) || normalizedStoreId <= 0) {
+        throw new TypeError('storeId must be a positive integer');
+      }
+      if (
+        normalizedCandidates.length > MAX_CANDIDATES
+        || normalizedCandidates.some(value => !Number.isInteger(value) || value <= 0)
+        || new Set(normalizedCandidates).size !== normalizedCandidates.length
+      ) {
+        throw new TypeError(`candidateProductIds must contain 1-${MAX_CANDIDATES} unique positive integers`);
+      }
+      normalizedUserId = userId == null ? null : Number(userId);
+      normalizedPersona = personaCluster == null ? null : Number(personaCluster);
+      normalizedContext = contextProductId == null ? null : Number(contextProductId);
+      if (normalizedUserId !== null && (!Number.isInteger(normalizedUserId) || normalizedUserId <= 0)) {
+        throw new TypeError('userId must be null or a positive integer');
+      }
+      if (normalizedPersona !== null && (
+        !Number.isInteger(normalizedPersona) || normalizedPersona < 0 || normalizedPersona > 7
+      )) {
+        throw new TypeError('personaCluster must be null or an integer from 0 to 7');
+      }
+      if (normalizedContext !== null && (!Number.isInteger(normalizedContext) || normalizedContext <= 0)) {
+        throw new TypeError('contextProductId must be null or a positive integer');
+      }
+    } catch (validationErr) {
+      logger.warn({ err: validationErr.message }, 'AIClient invalid request input — using Fallback');
+      return null;
+    }
+
     // Circuit Breaker State Guard
     if (this.state === 'OPEN') {
       if (Date.now() >= this.nextAttemptTime) {
@@ -79,30 +119,6 @@ class AIClient {
     const timeoutId = setTimeout(() => controller.abort(), this.timeoutMs);
 
     try {
-      const normalizedStoreId = Number(storeId);
-      const normalizedCandidates = candidateProductIds.map(Number);
-      if (!Number.isInteger(normalizedStoreId) || normalizedStoreId <= 0) {
-        throw new TypeError('storeId must be a positive integer');
-      }
-      if (normalizedCandidates.length > 256 || normalizedCandidates.some(
-        value => !Number.isInteger(value) || value <= 0
-      ) || new Set(normalizedCandidates).size !== normalizedCandidates.length) {
-        throw new TypeError('candidateProductIds must contain 1-256 unique positive integers');
-      }
-      const normalizedUserId = userId == null ? null : Number(userId);
-      const normalizedPersona = personaCluster == null ? null : Number(personaCluster);
-      const normalizedContext = contextProductId == null ? null : Number(contextProductId);
-      if (normalizedUserId !== null && (!Number.isInteger(normalizedUserId) || normalizedUserId <= 0)) {
-        throw new TypeError('userId must be null or a positive integer');
-      }
-      if (normalizedPersona !== null && (
-        !Number.isInteger(normalizedPersona) || normalizedPersona < 0 || normalizedPersona > 7
-      )) {
-        throw new TypeError('personaCluster must be null or an integer from 0 to 7');
-      }
-      if (normalizedContext !== null && (!Number.isInteger(normalizedContext) || normalizedContext <= 0)) {
-        throw new TypeError('contextProductId must be null or a positive integer');
-      }
 
       const response = await fetch(`${this.baseUrl}/recommend`, {
         method: 'POST',

@@ -47,7 +47,7 @@ class HybridRecommendationService extends EventEmitter {
                 const aprioriPidMap = new Map(aprioriCandidates.map(c => [c.product_id, c]));
                 const aprioriPids = aprioriCandidates.map(c => c.product_id);
 
-                const expandedIds = [...new Set([...candidateIds, ...aprioriPids])];
+                const expandedIds = [...new Set([...candidateIds, ...aprioriPids])].slice(0, 5000);
 
                 const aiRankings = await this.aiClient.scoreProducts({
                     storeId,

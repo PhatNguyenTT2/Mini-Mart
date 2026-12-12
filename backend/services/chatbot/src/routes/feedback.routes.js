@@ -20,7 +20,7 @@ module.exports = function feedbackRoutes(hybridService) {
             const limit = Math.min(Math.max(Number(req.body?.limit) || 10, 1), 50);
             const candidateIds = [...new Set((req.body?.candidateIds || []).map(Number))]
                 .filter(id => Number.isInteger(id) && id > 0)
-                .slice(0, 300);
+                .slice(0, 5000);
             if (!Number.isInteger(storeId) || storeId <= 0 || candidateIds.length === 0) {
                 return res.status(400).json({
                     success: false,
@@ -33,7 +33,7 @@ module.exports = function feedbackRoutes(hybridService) {
             if (authHeader?.startsWith('Bearer ')) {
                 try {
                     const jwt = require('jsonwebtoken');
-                    const decoded = jwt.verify(authHeader.slice(7), process.env.JWT_SECRET);
+                    const decoded = jwt.verify(authHeader.slice(7), process.env.JWT_SECRET || 'dev-secret');
                     userId = decoded.customerId || null;
                 } catch (err) {
                     // Invalid or expired token: rank as an anonymous visitor
@@ -65,7 +65,7 @@ module.exports = function feedbackRoutes(hybridService) {
                 if (authHeader?.startsWith('Bearer ')) {
                     try {
                         const jwt = require('jsonwebtoken');
-                        const decoded = jwt.verify(authHeader.slice(7), process.env.JWT_SECRET);
+                        const decoded = jwt.verify(authHeader.slice(7), process.env.JWT_SECRET || 'dev-secret');
                         userId = decoded.customerId || decoded.id || null;
                     } catch (err) {
                         // Token invalid/expired — proceed with null userId

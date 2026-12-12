@@ -111,7 +111,7 @@ export default function HomeMerchandising() {
     const byId = new Map(inStock.map(p => [Number(p.id), p]));
     api.post('/chatbot/recommendations', {
       storeId: selectedStore.id,
-      candidateIds: inStock.slice(0, 300).map(p => p.id),
+      candidateIds: inStock.slice(0, 5000).map(p => p.id),
       limit: 10
     })
       .then(res => {

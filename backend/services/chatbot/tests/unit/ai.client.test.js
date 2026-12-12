@@ -94,4 +94,41 @@ describe('AIClient production contract', () => {
     expect(client.getState().state).toBe('CLOSED');
     Date.now.mockRestore();
   });
+
+  it('accepts up to 5000 unique candidate IDs', async () => {
+    const candidates = Array.from({ length: 5000 }, (_, idx) => idx + 1);
+    const rankings = candidates.map((pid, idx) => ({
+      product_id: pid,
+      rank: idx + 1,
+      ai_score: 5000 - idx
+    }));
+    global.fetch.mockResolvedValueOnce(response(rankings));
+    const client = new AIClient('http://ai:8000');
+
+    const result = await client.scoreProducts({
+      storeId: 1,
+      userId: 51,
+      candidateProductIds: candidates
+    });
+
+    expect(result).toHaveLength(5000);
+    const body = JSON.parse(global.fetch.mock.calls[0][1].body);
+    expect(body.candidate_product_ids).toHaveLength(5000);
+    expect(client.getState().state).toBe('CLOSED');
+  });
+
+  it('rejects >5000 candidates without calling fetch or tripping the circuit breaker', async () => {
+    const candidates = Array.from({ length: 5001 }, (_, idx) => idx + 1);
+    const client = new AIClient('http://ai:8000', { failureThreshold: 1 });
+
+    await expect(client.scoreProducts({
+      storeId: 1,
+      userId: 51,
+      candidateProductIds: candidates
+    })).resolves.toBeNull();
+
+    expect(global.fetch).not.toHaveBeenCalled();
+    expect(client.getState().state).toBe('CLOSED');
+    expect(client.getState().failureCount).toBe(0);
+  });
 });

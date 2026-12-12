@@ -11,7 +11,7 @@ class RecommendRequest(BaseModel):
     store_id: int = Field(gt=0)
     user_id: int | None = Field(default=None, gt=0)
     persona_cluster: int | None = Field(default=None, ge=0, le=7)
-    candidate_product_ids: list[int] = Field(min_length=1, max_length=256)
+    candidate_product_ids: list[int] = Field(min_length=1, max_length=5000)
     context_product_id: int | None = Field(default=None, gt=0)
 
     @field_validator("candidate_product_ids")
