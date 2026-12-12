@@ -11,6 +11,7 @@ async function queryDowDistribution(client) {
   const { rows } = await client.query(`
     SELECT EXTRACT(DOW FROM order_date)::int AS dow, COUNT(*)::int AS order_count
     FROM public.sale_order
+    WHERE benchmark_run_id IS NOT NULL
     GROUP BY 1
     ORDER BY 1
   `);
@@ -46,6 +47,7 @@ async function main() {
         EXTRACT(EPOCH FROM (NOW() - MAX(order_date))) / 86400.0 AS days_since_max,
         COUNT(*)::int AS total_orders
       FROM public.sale_order
+      WHERE benchmark_run_id IS NOT NULL
     `);
     const { rows: metaRows } = await client.query(`
       SELECT key, value FROM public.local_data_meta ORDER BY key

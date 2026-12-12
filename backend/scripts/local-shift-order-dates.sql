@@ -1,5 +1,7 @@
 -- Local-only script: shift sale_order.order_date forward by a multiple of 7 days
--- so the latest order falls inside the current week while preserving day-of-week patterns.
+-- so the latest benchmark order falls inside the current week while preserving day-of-week patterns.
+-- Only benchmark orders (benchmark_run_id IS NOT NULL) are shifted and used as the anchor;
+-- orders created by hand during demos keep their real dates.
 -- Refuses to run on any database other than local non-SSL order_db.
 
 BEGIN;
@@ -27,9 +29,9 @@ BEGIN
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
 
-  SELECT MAX(order_date) INTO v_max_date FROM public.sale_order;
+  SELECT MAX(order_date) INTO v_max_date FROM public.sale_order WHERE benchmark_run_id IS NOT NULL;
   IF v_max_date IS NULL THEN
-    RAISE NOTICE 'No rows in public.sale_order; skipping order date shift.';
+    RAISE NOTICE 'No benchmark rows in public.sale_order; skipping order date shift.';
     RETURN;
   END IF;
 
@@ -42,7 +44,8 @@ BEGIN
   END IF;
 
   UPDATE public.sale_order
-  SET order_date = order_date + make_interval(days => v_shift_days);
+  SET order_date = order_date + make_interval(days => v_shift_days)
+  WHERE benchmark_run_id IS NOT NULL;
 
   INSERT INTO public.local_data_meta (key, value, updated_at)
   VALUES ('order_date_original_max', v_max_date::text, NOW())
@@ -70,11 +73,13 @@ SELECT
   MAX(order_date) AS max_order_date,
   ROUND(EXTRACT(EPOCH FROM (NOW() - MAX(order_date))) / 86400.0, 2) AS days_since_max,
   COUNT(*)::int AS total_orders
-FROM public.sale_order;
+FROM public.sale_order
+WHERE benchmark_run_id IS NOT NULL;
 
 SELECT
   EXTRACT(DOW FROM order_date)::int AS dow,
   COUNT(*)::int AS order_count
 FROM public.sale_order
+WHERE benchmark_run_id IS NOT NULL
 GROUP BY 1
 ORDER BY 1;
