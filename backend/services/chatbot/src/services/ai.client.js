@@ -21,8 +21,12 @@ class AIClient {
 
     this.breakers = {
       recommend: { state: 'CLOSED', failureCount: 0, nextAttemptTime: 0 },
-      related: { state: 'CLOSED', failureCount: 0, nextAttemptTime: 0 }
+      related: { state: 'CLOSED', failureCount: 0, nextAttemptTime: 0 },
+      insights: { state: 'CLOSED', failureCount: 0, nextAttemptTime: 0 }
     };
+    const envInsightsTimeout = Number(process.env.INSIGHTS_TIMEOUT_MS);
+    this.insightsTimeoutMs = options.insightsTimeoutMs
+      ?? (Number.isFinite(envInsightsTimeout) && envInsightsTimeout > 0 ? envInsightsTimeout : 5000);
     this.manuallyDisabled = false;
   }
 
@@ -442,6 +446,73 @@ class AIClient {
     }
   }
 
+  async getInsightsForecast(storeId = 1, maxWeeks = 26, timeoutMs = null) {
+    const qs = new URLSearchParams({
+      store_id: String(storeId || 1),
+      max_weeks: String(maxWeeks || 26)
+    });
+    return this._getInsights(`/insights/forecast?${qs.toString()}`, timeoutMs);
+  }
+
+  async getInsightsTrends(storeId = 1, maxWeeks = 26, timeoutMs = null) {
+    const qs = new URLSearchParams({
+      store_id: String(storeId || 1),
+      max_weeks: String(maxWeeks || 26)
+    });
+    return this._getInsights(`/insights/trends?${qs.toString()}`, timeoutMs);
+  }
+
+  async getInsightsReorderInputs(storeId = 1, maxWeeks = 26, timeoutMs = null) {
+    const qs = new URLSearchParams({
+      store_id: String(storeId || 1),
+      max_weeks: String(maxWeeks || 26)
+    });
+    return this._getInsights(`/insights/reorder-inputs?${qs.toString()}`, timeoutMs);
+  }
+
+  async getInsightsCombos(storeId = 1, { minCoCount = 5, limit = 200, maxWeeks = 26 } = {}, timeoutMs = null) {
+    const qs = new URLSearchParams({
+      store_id: String(storeId || 1),
+      max_weeks: String(maxWeeks || 26),
+      min_co_count: String(minCoCount || 5),
+      limit: String(limit || 200)
+    });
+    return this._getInsights(`/insights/combos?${qs.toString()}`, timeoutMs);
+  }
+
+  async _getInsights(path, timeoutMs = null) {
+    if (this.manuallyDisabled || !this._canAttempt('insights')) {
+      return null;
+    }
+
+    const effectiveTimeoutMs = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+      ? Number(timeoutMs)
+      : (this.insightsTimeoutMs || 5000);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), effectiveTimeoutMs);
+
+    try {
+      const startTime = Date.now();
+      const res = await fetch(`${this.baseUrl}${path}`, {
+        method: 'GET',
+        signal: controller.signal
+      });
+      if (!res.ok) {
+        const err = new Error(`AI Service Insights returned HTTP ${res.status}`);
+        err.status = res.status;
+        throw err;
+      }
+      const data = await res.json();
+      this._recordSuccess('insights', Date.now() - startTime);
+      return data;
+    } catch (err) {
+      this._handleFailure(err, 'insights');
+      return null;
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
+
   getState() {
     const formatBreaker = (b) => ({
       state: b.state,
@@ -454,7 +525,8 @@ class AIClient {
       manuallyDisabled: this.manuallyDisabled,
       endpoints: {
         recommend: recommendState,
-        related: formatBreaker(this.breakers.related)
+        related: formatBreaker(this.breakers.related),
+        insights: formatBreaker(this.breakers.insights)
       }
     };
   }

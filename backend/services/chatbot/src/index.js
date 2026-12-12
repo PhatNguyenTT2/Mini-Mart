@@ -79,17 +79,19 @@ async function start() {
     const HybridRecommendationService = require('./services/hybrid.service');
     const AttributionService = require('./services/attribution.service');
     const SurfaceService = require('./services/surface.service');
+    const InsightsService = require('./services/insights.service');
     const SessionContextService = require('./services/session-context.service');
     const WeightLearner = require('./services/weight-learner');
 
     const hybridService = new HybridRecommendationService({ copurchaseRepo, cfService, pool, aiClient });
     const attributionService = new AttributionService({ pool });
     const surfaceService = new SurfaceService({ aiClient, hybridService, apiClient, pool, copurchaseRepo });
+    const insightsService = new InsightsService({ aiClient, apiClient });
     const sessionContextService = new SessionContextService();
     const weightLearner = new WeightLearner(pool);
 
     let ragService = null;
-    const chatService = new ChatService(chatRepo, hfClient, apiClient, ragService, copurchaseRepo);
+    const chatService = new ChatService(chatRepo, hfClient, apiClient, ragService, copurchaseRepo, { insightsService });
 
     // Phase 4: Nightly Batch Pipeline
     const NightlyBatchPipeline = require('./jobs/nightly-batch');
@@ -114,7 +116,7 @@ async function start() {
 
     // 8. Create Express app
     const createApp = require('./app');
-    const app = createApp({ chatService, knowledgeRepo, hybridService, surfaceService, pool, nightlyBatch, weightLearner });
+    const app = createApp({ chatService, knowledgeRepo, hybridService, surfaceService, insightsService, pool, nightlyBatch, weightLearner });
     app.locals.db = pool;
 
     // 9. Create HTTP server + Socket.IO

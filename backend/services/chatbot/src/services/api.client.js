@@ -30,26 +30,50 @@ class ApiClient {
         }, '24h');
     }
 
+    _buildAuthHeader(authHeader = null, storeId = null) {
+        if (authHeader) return authHeader;
+        if (storeId) {
+            return `Bearer ${generateToken({
+                id: 0,
+                username: 'chatbot-service',
+                role: 'Admin',
+                storeId: Number(storeId),
+                permissions: [
+                    'products.read', 'inventory.read', 'orders.read', 'customers.read',
+                    'orders.write', 'payments.write', 'manage_inventory', 'view_reports'
+                ]
+            }, '10m')}`;
+        }
+        return this.token ? `Bearer ${this.token}` : null;
+    }
+
     async _fetch(url, options = {}) {
         const startTime = Date.now();
-        const headers = { 'Content-Type': 'application/json' };
-        if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
+        const { authHeader, storeId, headers: customHeaders, ...fetchOptions } = options;
+        const headers = { 'Content-Type': 'application/json', ...(customHeaders || {}) };
+        const resolvedAuth = this._buildAuthHeader(authHeader, storeId);
+        if (resolvedAuth) headers['Authorization'] = resolvedAuth;
 
         try {
-            const response = await fetch(url, { ...options, headers });
+            const response = await fetch(url, { ...fetchOptions, headers });
             const data = await response.json();
             const latencyMs = Date.now() - startTime;
 
             logger.info({ url, status: response.status, latencyMs }, 'Internal API call');
 
             if (!response.ok) {
-                return { success: false, error: data.error || data.message || 'Service error', latencyMs };
+                return {
+                    success: false,
+                    status: response.status,
+                    error: data.error || data.message || 'Service error',
+                    latencyMs
+                };
             }
             return { success: true, data: data.data, latencyMs };
         } catch (err) {
             const latencyMs = Date.now() - startTime;
             logger.error({ err, url, latencyMs }, 'Internal API call failed');
-            return { success: false, error: err.message, latencyMs };
+            return { success: false, status: 502, error: err.message, latencyMs };
         }
     }
 
@@ -85,18 +109,18 @@ class ApiClient {
     }
 
     // ── Inventory Service ─────────────────────────
-    async getInventorySummary(storeId, productId = null) {
+    async getInventorySummary(storeId, productId = null, opts = {}) {
         const params = new URLSearchParams();
         if (storeId) params.set('storeId', storeId);
         if (productId) params.set('productId', productId);
         const qs = params.toString();
         const url = `${SERVICE_URLS.inventory}/api/inventory/summary${qs ? '?' + qs : ''}`;
-        return this._fetch(url);
+        return this._fetch(url, opts);
     }
 
-    async getStoreInventory(storeId) {
+    async getStoreInventory(storeId, opts = {}) {
         const url = `${SERVICE_URLS.inventory}/api/inventory/summary?storeId=${storeId}`;
-        return this._fetch(url);
+        return this._fetch(url, opts);
     }
 
     async getInventoryPublicSummary(storeId) {
@@ -112,6 +136,20 @@ class ApiClient {
     async getProductBatches(productId) {
         const url = `${SERVICE_URLS.inventory}/api/batches?productId=${productId}`;
         return this._fetch(url);
+    }
+
+    async getActiveBatches(storeId, opts = {}) {
+        const url = `${SERVICE_URLS.inventory}/api/batches?status=active`;
+        return this._fetch(url, { storeId, ...opts });
+    }
+
+    async updateBatch(batchId, data, opts = {}) {
+        const url = `${SERVICE_URLS.inventory}/api/batches/${encodeURIComponent(batchId)}`;
+        return this._fetch(url, {
+            method: 'PUT',
+            body: JSON.stringify(data),
+            ...opts
+        });
     }
 
     async bulkUpdateBatches(productId, data) {

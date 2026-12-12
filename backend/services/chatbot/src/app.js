@@ -9,7 +9,7 @@ const healthRoutes = require('./routes/health.routes');
  * Create Express app with dependency injection.
  * @param {object} deps - { chatService, knowledgeRepo, hybridService, pool, nightlyBatch }
  */
-function createApp({ chatService, knowledgeRepo, hybridService, surfaceService = null, pool, nightlyBatch, weightLearner }) {
+function createApp({ chatService, knowledgeRepo, hybridService, surfaceService = null, insightsService = null, pool, nightlyBatch, weightLearner }) {
   const app = express();
 
   app.use(helmet());
@@ -51,6 +51,11 @@ function createApp({ chatService, knowledgeRepo, hybridService, surfaceService =
   // Phase 4: Monitoring & Observability API
   if (pool) {
     app.use('/api/chatbot', require('./routes/stats.routes')({ pool, hybridService, nightlyBatch, weightLearner }));
+  }
+
+  // Phase 3 (M3): Store Insights API
+  if (insightsService) {
+    app.use('/api/chatbot', require('./routes/insights.routes')({ insightsService }));
   }
 
   // Error handler (must be last)

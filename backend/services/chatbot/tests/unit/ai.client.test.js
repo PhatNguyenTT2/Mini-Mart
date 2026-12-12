@@ -261,4 +261,25 @@ describe('AIClient production contract', () => {
     expect(client.getState().endpoints.recommend.state).toBe('CLOSED');
     expect(client.getState().endpoints.related.state).toBe('CLOSED');
   });
+
+  it('isolates /insights/* circuit breaker from /recommend and /related', async () => {
+    const client = new AIClient('http://ai:8000', { failureThreshold: 2 });
+    global.fetch
+      .mockResolvedValueOnce({ ok: false, status: 503 })
+      .mockResolvedValueOnce({ ok: false, status: 500 })
+      .mockResolvedValueOnce(response([{ product_id: 11, rank: 1, ai_score: 1.0 }]));
+
+    await expect(client.getInsightsTrends(1)).resolves.toBeNull();
+    await expect(client.getInsightsReorderInputs(1)).resolves.toBeNull();
+
+    expect(client.getState().endpoints.insights.state).toBe('OPEN');
+    expect(client.getState().endpoints.recommend.state).toBe('CLOSED');
+    expect(client.getState().endpoints.related.state).toBe('CLOSED');
+
+    await expect(client.scoreProducts({
+      storeId: 1,
+      userId: 601,
+      candidateProductIds: [11]
+    })).resolves.toHaveLength(1);
+  });
 });
