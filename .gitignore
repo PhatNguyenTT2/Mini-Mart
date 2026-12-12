@@ -171,3 +171,8 @@ SESSION_HISTORY_SUMMARY.md
 *.zip
 *.tar.gz
 *.7z
+
+# Thesis files and local database dumps
+docs/thesis/
+*.dump
+db-dumps/

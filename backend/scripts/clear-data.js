@@ -1,22 +1,24 @@
 /**
- * Clear Catalog + Inventory data on OLD shared DB
- * Run once before catalog DB migration
+ * Clear Catalog + Inventory data on local DB.
+ * Refuses to run unless DATABASE_URL targets localhost or 127.0.0.1.
  */
+const path = require('path');
 const { Pool } = require('pg');
-
-const OLD_DB_URL = 'postgresql://postgres.oapxjyjzvnwouztokiqb:601235016138C39@aws-1-ap-northeast-2.pooler.supabase.com:5432/postgres';
+require('dotenv').config({ path: path.resolve(__dirname, '../.env.local') });
+const { assertLocalDbUrl } = require('./local-db-guard');
 
 async function clearData() {
+  const dbConfig = assertLocalDbUrl('DATABASE_URL', process.env.DATABASE_URL);
   const pool = new Pool({
-    connectionString: OLD_DB_URL,
-    ssl: { rejectUnauthorized: false },
+    connectionString: dbConfig.connectionString,
+    ssl: dbConfig.ssl,
     max: 2
   });
 
   const client = await pool.connect();
-  
+
   try {
-    console.log('🔗 Connected to OLD DB (ap-northeast-2)');
+    console.log(`🔗 Connected to local DB (${dbConfig.host}/${dbConfig.database})`);
     console.log('');
 
     // Phase A: Clear Inventory data

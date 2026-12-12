@@ -1,17 +1,19 @@
+const path = require('path');
 const { Pool } = require('pg');
-require('dotenv').config({ path: '../../../.env' });
+require('dotenv').config({ path: path.resolve(__dirname, '../../../../.env.local') });
+const { assertLocalDbUrl } = require('../../../../scripts/local-db-guard');
 
-const CATALOG_DB_URL = process.env.CATALOG_DATABASE_URL || 'postgresql://postgres.edilvszptbqhksmmennf:601235016138C39@aws-1-ap-southeast-2.pooler.supabase.com:5432/postgres';
-const INVENTORY_DB_URL = process.env.INVENTORY_DATABASE_URL || 'postgresql://postgres.pulizqbqrgygdowrywst:601235016138C39@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres';
+const catalogDb = assertLocalDbUrl('CATALOG_DATABASE_URL', process.env.CATALOG_DATABASE_URL);
+const inventoryDb = assertLocalDbUrl('INVENTORY_DATABASE_URL', process.env.INVENTORY_DATABASE_URL);
 
 const catalogPool = new Pool({
-  connectionString: CATALOG_DB_URL,
-  ssl: { rejectUnauthorized: false }
+  connectionString: catalogDb.connectionString,
+  ssl: catalogDb.ssl
 });
 
 const inventoryPool = new Pool({
-  connectionString: INVENTORY_DB_URL,
-  ssl: { rejectUnauthorized: false }
+  connectionString: inventoryDb.connectionString,
+  ssl: inventoryDb.ssl
 });
 
 function randomInt(min, max) {
