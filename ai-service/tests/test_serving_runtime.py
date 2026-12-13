@@ -134,3 +134,27 @@ def test_explain_attribution_context_vs_history_and_oov(runtime: HybridRuntime) 
     assert by_id[9999].rule_z is None
     assert by_id[9999].because_product_id is None
     assert by_id[9999].because_kind is None
+
+
+def test_exclude_history_omits_purchased_items_while_using_history_context(
+    runtime: HybridRuntime,
+) -> None:
+    # In fixture.py: item 104 (idx 3) -> 105 (0.9) via co-purchase rule.
+    candidates = [101, 102, 104, 105, 555]
+    result = runtime.score(
+        1,
+        candidates,
+        history=(101, 104),
+        explain=True,
+        exclude_history=True,
+    )
+    ranked_ids = [r.product_id for r in result.rankings]
+    assert 101 not in ranked_ids
+    assert 104 not in ranked_ids
+    assert set(ranked_ids) == {102, 105, 555}
+    assert [r.rank for r in result.rankings] == [1, 2, 3]
+    assert result.history_items_used == 2
+    by_id = {r.product_id: r for r in result.rankings}
+    assert by_id[105].because_product_id == 104
+    assert by_id[105].because_kind == "history"
+    assert result.fallback_items == (555,)

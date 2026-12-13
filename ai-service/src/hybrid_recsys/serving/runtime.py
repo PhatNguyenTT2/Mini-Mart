@@ -209,11 +209,21 @@ class HybridRuntime:
         context_product_id: int | None = None,
         context_product_ids: Sequence[int] = (),
         explain: bool = False,
+        exclude_history: bool = False,
     ) -> ScoreResult:
-        """Rank every candidate; ids outside the catalog are ranked last, never dropped."""
-        dense_history = sorted({self.item_index[p] for p in history if p in self.item_index})
-        known = [(p, self.item_index[p]) for p in candidates if p in self.item_index]
-        unknown = [p for p in candidates if p not in self.item_index]
+        """Rank candidates; ids outside the catalog are ranked last.
+
+        History items are omitted only when exclude_history=True.
+        """
+        history_items = tuple(history)
+        dense_history = sorted({self.item_index[p] for p in history_items if p in self.item_index})
+        if exclude_history and history_items:
+            excluded_raw = set(history_items)
+            effective_candidates = [p for p in candidates if p not in excluded_raw]
+        else:
+            effective_candidates = candidates
+        known = [(p, self.item_index[p]) for p in effective_candidates if p in self.item_index]
+        unknown = [p for p in effective_candidates if p not in self.item_index]
         scored: list[
             tuple[float, int, bool, float | None, float | None, int | None, str | None]
         ] = []

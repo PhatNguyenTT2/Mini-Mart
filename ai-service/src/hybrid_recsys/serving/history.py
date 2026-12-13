@@ -20,6 +20,7 @@ FROM sale_order o
 JOIN sale_order_detail d ON d.order_id = o.id
 WHERE o.store_id = %s AND o.customer_id = %s
   AND o.status = 'delivered' AND o.payment_status = 'paid'
+  AND o.benchmark_kind IS DISTINCT FROM 'semantic_trap'
   AND d.product_id IS NOT NULL
 LIMIT 2000
 """

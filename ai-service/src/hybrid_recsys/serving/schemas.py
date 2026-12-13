@@ -16,6 +16,7 @@ class RecommendRequest(BaseModel):
     context_product_id: int | None = Field(default=None, gt=0)
     context_product_ids: list[int] = Field(default_factory=list, max_length=100)
     explain: bool = False
+    exclude_history: bool = False
 
     @field_validator("candidate_product_ids")
     @classmethod

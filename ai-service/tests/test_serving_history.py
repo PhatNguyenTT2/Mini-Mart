@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from hybrid_recsys.serving.history import (
+    HISTORY_SQL,
     OrderHistoryProvider,
     PostgresSource,
     connection_kwargs,
@@ -58,3 +59,32 @@ def test_remote_hosts_use_tls(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_unreachable_database_never_blocks_a_request() -> None:
     source = PostgresSource("postgresql://u:p@127.0.0.1:1/x", retry_seconds=60)
     assert source.fetch(1, 5) is None
+
+
+def test_history_sql_excludes_semantic_trap() -> None:
+    assert "IS DISTINCT FROM 'semantic_trap'" in HISTORY_SQL
+
+    executed: list[tuple[str, tuple[int, int]]] = []
+
+    class FakeCursor:
+        def __enter__(self) -> FakeCursor:
+            return self
+
+        def __exit__(self, *_: object) -> None:
+            return None
+
+        def execute(self, sql: str, params: tuple[int, int]) -> None:
+            executed.append((sql, params))
+
+        def fetchall(self) -> list[tuple[int]]:
+            return [(2081,), (2130,)]
+
+    class FakeConn:
+        def cursor(self) -> FakeCursor:
+            return FakeCursor()
+
+    source = PostgresSource("postgresql://u:p@127.0.0.1:5432/order_db")
+    source._conn = FakeConn()
+    assert source.fetch(1, 601) == (2081, 2130)
+    assert executed and executed[0][1] == (1, 601)
+    assert "IS DISTINCT FROM 'semantic_trap'" in executed[0][0]

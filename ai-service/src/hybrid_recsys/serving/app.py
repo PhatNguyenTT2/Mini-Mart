@@ -219,6 +219,7 @@ def create_app(
             context_product_id=request.context_product_id,
             context_product_ids=request.context_product_ids,
             explain=request.explain,
+            exclude_history=request.exclude_history,
         )
         elapsed = time.perf_counter() - started
         HISTORY_SOURCE.labels(source=history.source).inc()

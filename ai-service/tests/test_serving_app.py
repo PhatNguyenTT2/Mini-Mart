@@ -233,3 +233,41 @@ def test_recommend_multi_context_explain(tmp_path: Path) -> None:
         assert by_id[107]["because_kind"] == "context"
         assert by_id[105]["because_product_id"] == 104
         assert by_id[105]["because_kind"] == "context"
+
+
+def test_recommend_exclude_history_omits_user_history(tmp_path: Path) -> None:
+    write_fixture_bundle(tmp_path / "bundle")
+    with _client(tmp_path / "bundle") as client:
+        # User 1 bundle history is (101, 104)
+        full_res = client.post(
+            "/recommend",
+            json={
+                "store_id": 1,
+                "user_id": 1,
+                "candidate_product_ids": [101, 102, 104, 105, 555],
+                "explain": True,
+                "exclude_history": False,
+            },
+        )
+        assert full_res.status_code == 200
+        assert len(full_res.json()["rankings"]) == 5
+
+        excl_res = client.post(
+            "/recommend",
+            json={
+                "store_id": 1,
+                "user_id": 1,
+                "candidate_product_ids": [101, 102, 104, 105, 555],
+                "explain": True,
+                "exclude_history": True,
+            },
+        )
+        assert excl_res.status_code == 200
+        excl_body = excl_res.json()
+        excl_ids = [r["product_id"] for r in excl_body["rankings"]]
+        assert 101 not in excl_ids and 104 not in excl_ids
+        assert set(excl_ids) == {102, 105, 555}
+        assert [r["rank"] for r in excl_body["rankings"]] == [1, 2, 3]
+        by_id = {r["product_id"]: r for r in excl_body["rankings"]}
+        assert by_id[105]["because_product_id"] == 104
+        assert by_id[105]["because_kind"] == "history"
