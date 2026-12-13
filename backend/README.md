@@ -278,7 +278,6 @@ node scripts/healthcheck.js
 | Document | Path |
 |----------|------|
 | AI Service ↔ Chatbot Contract | [`../docs/ai-service.md`](../docs/ai-service.md) |
-| Unified 9-ACT Defense Demo Script | [`docs/script/defense_demo_script.md`](docs/script/defense_demo_script.md) |
 | Chatbot RAG Report | [`docs/chatbot/report/`](docs/chatbot/report/) |
 | Chatbot Assistant Design | [`docs/chatbot/assistant/`](docs/chatbot/assistant/) |
 | Deployment Guide | [`../docs/deploy/`](../docs/deploy/) |
