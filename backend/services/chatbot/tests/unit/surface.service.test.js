@@ -108,6 +108,7 @@ describe('SurfaceService & Recommendation Routes', () => {
         expect.objectContaining({
           candidateProductIds: [1001, 1002, 1004],
           explain: true,
+          excludeHistory: true,
           timeoutMs: 800
         })
       );
@@ -328,6 +329,29 @@ describe('SurfaceService & Recommendation Routes', () => {
 
       const badRes = await request(app).get('/api/chatbot/related/0?storeId=1');
       expect(badRes.status).toBe(400);
+    });
+
+    it('enables excludeHistory only for authenticated home surface (E2)', async () => {
+      aiClient.scoreProductsDetailed.mockResolvedValue({
+        rankings: [{ product_id: 1001, rank: 1, ai_score: 1.0, deep_z: 0.4, rule_z: 0.0 }],
+        historySource: 'order_db',
+        ruleWeightLambda: 0.5
+      });
+
+      await service.recommend({ storeId: 1, userId: null, surface: 'home', limit: 5 });
+      expect(aiClient.scoreProductsDetailed).toHaveBeenLastCalledWith(
+        expect.objectContaining({ excludeHistory: false })
+      );
+
+      await service.recommend({ storeId: 1, userId: 700, surface: 'cart', contextProductIds: [1002], limit: 5 });
+      expect(aiClient.scoreProductsDetailed).toHaveBeenLastCalledWith(
+        expect.objectContaining({ excludeHistory: false })
+      );
+
+      await service.recommend({ storeId: 1, userId: 700, surface: 'home', limit: 5 });
+      expect(aiClient.scoreProductsDetailed).toHaveBeenLastCalledWith(
+        expect.objectContaining({ excludeHistory: true })
+      );
     });
   });
 });

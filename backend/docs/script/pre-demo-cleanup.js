@@ -173,7 +173,7 @@ async function runCleanup({
     }
   }
   log(`Checklist ready=${aprioriOk && freqOk && interOk && kbOk} (${elapsedSec}s). Next: reset any test batch discounts with local-test-batch-discount.js --cleanup --reset-batch 4970`);
-  log('Demo usernames: customer_601 (storefront), demo.manager (admin/insights) — passwords in demo-accounts.local.md.');
+  log('Demo usernames: customer_3034 (storefront, backup: customer_1442), demo.manager (admin/insights) — passwords in demo-accounts.local.md.');
 
   return {
     storeId,

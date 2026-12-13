@@ -282,4 +282,26 @@ describe('AIClient production contract', () => {
       candidateProductIds: [11]
     })).resolves.toHaveLength(1);
   });
+
+  it('forwards exclude_history and accepts fewer rankings when excludeHistory is true (E2)', async () => {
+    global.fetch.mockResolvedValueOnce(response(
+      [{ product_id: 22, rank: 1, ai_score: 1.8, deep_z: 1.0, rule_z: 0.0 }],
+      { history_source: 'order_db', inference_ms: 2.0, rule_weight_lambda: 0.5 }
+    ));
+
+    const client = new AIClient('http://ai:8000', { failureThreshold: 2 });
+    const detailed = await client.scoreProductsDetailed({
+      storeId: 1,
+      userId: 700,
+      candidateProductIds: [11, 22],
+      explain: true,
+      excludeHistory: true
+    });
+
+    const sentBody = JSON.parse(global.fetch.mock.calls[0][1].body);
+    expect(sentBody.exclude_history).toBe(true);
+    expect(detailed.rankings).toHaveLength(1);
+    expect(detailed.rankings[0].product_id).toBe(22);
+    expect(client.getState().endpoints.recommend.failureCount).toBe(0);
+  });
 });

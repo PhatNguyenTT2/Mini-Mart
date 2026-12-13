@@ -216,6 +216,7 @@ class SurfaceService {
         candidateProductIds: candidates,
         contextProductIds: normalizedContextIds,
         explain: true,
+        excludeHistory: surface === 'home' && userId !== null,
         timeoutMs: this.surfaceTimeoutMs
       });
 

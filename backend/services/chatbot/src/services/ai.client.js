@@ -114,6 +114,7 @@ class AIClient {
     contextProductId = null,
     contextProductIds = [],
     explain = false,
+    excludeHistory = false,
     timeoutMs = null
   }) {
     if (!candidateProductIds || candidateProductIds.length === 0) {
@@ -206,6 +207,9 @@ class AIClient {
       if (explain === true) {
         payload.explain = true;
       }
+      if (excludeHistory === true) {
+        payload.exclude_history = true;
+      }
 
       const response = await fetch(`${this.baseUrl}/recommend`, {
         method: 'POST',
@@ -226,7 +230,12 @@ class AIClient {
 
       const data = await response.json();
       const rankings = data?.rankings;
-      if (!Array.isArray(rankings) || rankings.length !== normalizedCandidates.length) {
+      const validLength = Array.isArray(rankings) && (
+        excludeHistory === true
+          ? rankings.length <= normalizedCandidates.length
+          : rankings.length === normalizedCandidates.length
+      );
+      if (!validLength) {
         throw new Error('AI response does not contain every requested candidate');
       }
       const expected = new Set(normalizedCandidates);
