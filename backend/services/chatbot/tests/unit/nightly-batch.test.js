@@ -7,6 +7,7 @@ jest.mock('../../../../shared/common/logger', () => ({
   error: jest.fn()
 }));
 
+const logger = require('../../../../shared/common/logger');
 const NightlyBatchPipeline = require('../../src/jobs/nightly-batch');
 
 describe('NightlyBatchPipeline (_runApriori with read-only orderPool & safe fallback)', () => {
@@ -17,6 +18,7 @@ describe('NightlyBatchPipeline (_runApriori with read-only orderPool & safe fall
   let copurchaseRepo;
 
   beforeEach(() => {
+    jest.clearAllMocks();
     pool = {
       query: jest.fn()
     };
@@ -67,6 +69,7 @@ describe('NightlyBatchPipeline (_runApriori with read-only orderPool & safe fall
     expect(orderSql).toContain("o.payment_status = 'paid'");
     expect(orderParams).toEqual([1]);
 
+    expect(result.failCount).toBe(0);
     expect(result.apriori).toEqual(
       expect.objectContaining({
         status: 'success',
@@ -102,9 +105,10 @@ describe('NightlyBatchPipeline (_runApriori with read-only orderPool & safe fall
 
     const result = await batch.run(1);
 
+    expect(result.failCount).toBe(0);
     expect(result.apriori).toEqual(
       expect.objectContaining({
-        status: 'success',
+        status: 'skipped',
         skipped: true,
         reason: 'order_db_unavailable',
         pairsUpdated: 0,
@@ -112,6 +116,10 @@ describe('NightlyBatchPipeline (_runApriori with read-only orderPool & safe fall
       })
     );
     expect(pool.query).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'skipped', reason: 'order_db_unavailable' }),
+      expect.any(String)
+    );
   });
 
   it('fallback path does NOT overwrite tables when orderPool query fails', async () => {
@@ -129,9 +137,10 @@ describe('NightlyBatchPipeline (_runApriori with read-only orderPool & safe fall
 
     const result = await batch.run(1);
 
+    expect(result.failCount).toBe(0);
     expect(result.apriori).toEqual(
       expect.objectContaining({
-        status: 'success',
+        status: 'skipped',
         skipped: true,
         reason: 'order_db_query_failed',
         pairsUpdated: 0,
@@ -139,5 +148,9 @@ describe('NightlyBatchPipeline (_runApriori with read-only orderPool & safe fall
       })
     );
     expect(pool.query).not.toHaveBeenCalled();
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'skipped', reason: 'order_db_query_failed' }),
+      expect.any(String)
+    );
   });
 });

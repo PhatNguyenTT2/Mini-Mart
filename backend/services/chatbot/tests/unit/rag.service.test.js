@@ -450,4 +450,56 @@ describe('RAGService', () => {
             );
         });
     });
+
+    describe('_buildFallbackResponse (fallback field normalization)', () => {
+        it('supports camelCase hydrated products without undefined (còn 7 trên kệ)', () => {
+            const reply = ragService._buildFallbackResponse(
+                [
+                    {
+                        id: 101,
+                        name: 'Sữa tươi Vinamilk 1L',
+                        unitPrice: 32000,
+                        quantityOnShelf: 7
+                    }
+                ],
+                { type: 'retail' }
+            );
+
+            expect(reply).toContain('Sữa tươi Vinamilk 1L');
+            expect(reply).toContain('còn 7 trên kệ');
+            expect(reply).toContain(`${Number(32000).toLocaleString('vi-VN')}đ`);
+            expect(reply).not.toContain('undefined');
+        });
+
+        it('supports snake_case knowledge rows cleanly', () => {
+            const reply = ragService._buildFallbackResponse(
+                [
+                    {
+                        product_id: 202,
+                        content: 'Sản phẩm "Mì Hảo Hảo tôm chua cay" thuộc danh mục Mì gói',
+                        unit_price: 4500,
+                        quantity_on_shelf: 15
+                    }
+                ],
+                { type: 'vip' }
+            );
+
+            expect(reply).toContain('Mì Hảo Hảo tôm chua cay');
+            expect(reply).toContain('còn 15 trên kệ');
+            expect(reply).toContain(`${Number(4500).toLocaleString('vi-VN')}đ`);
+            expect(reply).not.toContain('undefined');
+        });
+
+        it('falls back safely when content, name, price, and stock are missing', () => {
+            const reply = ragService._buildFallbackResponse(
+                [{ id: 303 }],
+                undefined
+            );
+
+            expect(reply).toContain('Sản phẩm #303');
+            expect(reply).toContain('còn 0 trên kệ');
+            expect(reply).toContain('0đ');
+            expect(reply).not.toContain('undefined');
+        });
+    });
 });

@@ -60,12 +60,17 @@ class NightlyBatchPipeline {
         try {
             const stepStart = Date.now();
             const aprioriResult = await this._runApriori(storeId);
+            const isSkipped = Boolean(aprioriResult?.skipped);
             results.apriori = {
-                status: 'success',
+                status: isSkipped ? 'skipped' : 'success',
                 ...aprioriResult,
                 latencyMs: Date.now() - stepStart
             };
-            logger.info(results.apriori, 'Step 1/4: Apriori DONE');
+            if (isSkipped) {
+                logger.warn(results.apriori, 'Step 1/4: Apriori SKIPPED — preserving existing tables');
+            } else {
+                logger.info(results.apriori, 'Step 1/4: Apriori DONE');
+            }
         } catch (err) {
             results.apriori = { status: 'failed', error: err.message };
             logger.error({ err, storeId }, 'Step 1/4: Apriori FAILED — using stale data');

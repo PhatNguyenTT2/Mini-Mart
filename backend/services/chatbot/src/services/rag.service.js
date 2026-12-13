@@ -1059,13 +1059,18 @@ ${productContext}${coPurchaseContext}${cfContext}`;
      * Fallback when LLM fails — structured text response
      */
     _buildFallbackResponse(products, customerContext) {
-        const greeting = customerContext.type === 'vip'
+        const greeting = customerContext?.type === 'vip'
             ? 'Chào anh/chị (khách VIP)! Dưới đây là sản phẩm gợi ý:'
             : 'Chào bạn! Dưới đây là sản phẩm phù hợp:';
 
         const items = products.map((p, i) => {
-            const name = p.content.match(/"([^"]+)"/)?.[1] || `Sản phẩm #${p.product_id}`;
-            return `  ${i + 1}. ${name} — ${Number(p.unit_price).toLocaleString('vi-VN')}đ (còn ${p.quantity_on_shelf} trên kệ)`;
+            const pid = p.product_id ?? p.id ?? (i + 1);
+            const name = (typeof p.content === 'string' ? p.content.match(/"([^"]+)"/)?.[1] : null)
+                || p.name
+                || `Sản phẩm #${pid}`;
+            const price = Number(p.unit_price ?? p.unitPrice ?? 0);
+            const qtyOnShelf = p.quantity_on_shelf ?? p.quantityOnShelf ?? 0;
+            return `  ${i + 1}. ${name} — ${price.toLocaleString('vi-VN')}đ (còn ${qtyOnShelf} trên kệ)`;
         }).join('\n');
 
         return `${greeting}\n${items}\n\nCác sản phẩm trên đều đang có sẵn tại chi nhánh của bạn!`;
