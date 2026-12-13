@@ -5,6 +5,7 @@ import couponService from "../services/couponService";
 import toast from "react-hot-toast";
 
 const CartContext = createContext(null);
+const DEFAULT_DISCOUNT_RATES = { retail: 0, wholesale: 0, vip: 0 };
 
 export function CartProvider({ children }) {
   const { selectedStore } = useStore();
@@ -31,25 +32,31 @@ export function CartProvider({ children }) {
     }
   });
 
-  const [discountRates, setDiscountRates] = useState({ retail: 0, wholesale: 5, vip: 10 });
+  const [discountRates, setDiscountRates] = useState(DEFAULT_DISCOUNT_RATES);
   const [deliveryType, setDeliveryType] = useState('delivery'); // 'delivery' or 'pickup'
   const [isCartOpen, setIsCartOpen] = useState(false);
   const cartTimerRef = useRef(null);
 
-  // Fetch discount rates from backend
+  // Fetch discount rates from backend when authenticated (avoid guest 401)
   useEffect(() => {
+    let cancelled = false;
     const fetchDiscounts = async () => {
       try {
         const res = await couponService.getCustomerDiscounts();
-        if (res.success && res.data) {
+        if (!cancelled && res.success && res.data) {
           setDiscountRates(res.data);
         }
       } catch (err) {
-        console.error("Failed to fetch customer discount settings:", err);
+        if (!cancelled) {
+          console.error("Failed to fetch customer discount settings:", err);
+        }
       }
     };
     fetchDiscounts();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   const keepCartOpen = useCallback(() => {
     if (cartTimerRef.current) {

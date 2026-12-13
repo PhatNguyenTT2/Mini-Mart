@@ -1,5 +1,7 @@
 import api from './api';
 
+const DEFAULT_CUSTOMER_DISCOUNTS = { retail: 0, wholesale: 0, vip: 0 };
+
 const couponService = {
   /**
    * Get available public coupons for the checkout coupon drawer
@@ -22,6 +24,10 @@ const couponService = {
    * Get customer discount settings (retail, wholesale, vip rates)
    */
   async getCustomerDiscounts() {
+    const token = typeof localStorage !== 'undefined' ? localStorage.getItem('customerToken') : null;
+    if (!token) {
+      return { success: true, data: { ...DEFAULT_CUSTOMER_DISCOUNTS } };
+    }
     const res = await api.get('/customer-discount-settings');
     return res.data;
   }
