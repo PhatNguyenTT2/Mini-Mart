@@ -19,7 +19,8 @@
    Invoke-WebRequest http://127.0.0.1:8000/health/ready -UseBasicParsing
    Invoke-WebRequest http://127.0.0.1:3008/health -UseBasicParsing
    ```
-4. **Dọn dữ liệu demo cũ (giữ nguyên dữ liệu mô phỏng A/B & sửa sạch giảm giá lô thử nghiệm):**
+4. **Kiểm tra / đo độ trễ (nếu cần) TRƯỚC khi dọn dữ liệu, rồi chạy dọn dẹp sạch:**
+   - **Quy tắc bắt buộc:** Hai endpoint `GET /api/chatbot/related/:id` và `POST /api/chatbot/recommendations` đều ghi dữ liệu `recommendation_feedback` thật (`simulated=false`). Mọi lần làm ấm hoặc đo độ trễ trên 2 endpoint này phải chạy **trước** bước `pre-demo-cleanup.js`; sau khi chạy `pre-demo-cleanup.js`, **chỉ** được làm ấm `/insights/*` ở bước 7.
    ```powershell
    Push-Location E:\UIT\cv\backend\.claude\worktrees\recsys-defense-upgrade
    node backend/docs/script/pre-demo-cleanup.js
@@ -40,7 +41,7 @@
    | Khách vãng lai (ẩn danh / đã đăng xuất) | *(không đăng nhập)* | ACT 5 (fallback phổ biến, không cá nhân hóa) |
    | Quản lý cửa hàng | `demo.manager` | ACT 7, ACT 8, ACT 9 |
 
-7. **Làm ấm bộ nhớ đệm `/insights/*`** (trước khi hội đồng bấm giờ để tránh cold cache ở ACT 8):
+7. **Chỉ làm ấm bộ nhớ đệm `/insights/*` sau bước dọn dẹp** (không gọi `/related` hay `/recommendations` sau bước 4 để giữ `real = 0`, tránh cold cache ở ACT 8):
    ```powershell
    $login = Invoke-RestMethod -Method Post http://127.0.0.1:8080/api/auth/login `
      -ContentType "application/json" `
@@ -149,6 +150,7 @@
 - **Câu nói trình bày:**
   > *"Về an toàn và minh bạch lý do: ở chế độ khách vãng lai chưa có lịch sử mua, mọi gợi ý mặc định về nhãn **Đang được mua nhiều**. Đồng thời, lớp phân giải ý định tách biệt chặt RBAC theo vai trò trong JWT: khách hàng hỏi câu quản trị tồn kho sẽ bị chặn ngay bằng `INSIGHT_UNAUTHORIZED`."*
 - **Phương án dự phòng:**
+  - Nếu LLM ngoài lỗi, chat trả danh sách dự phòng có giá và tồn kho; đây là cơ chế chịu lỗi.
   - Lưu ý giới hạn tốc độ Nginx trên `/api/chat` (`strict`: `10 req/phút, burst=3`): nếu thao tác nhanh liên tiếp 4 câu bị `429`, chờ ~6 giây rồi gửi lại.
 
 ---
