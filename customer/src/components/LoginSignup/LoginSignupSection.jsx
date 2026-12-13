@@ -59,7 +59,7 @@ export default function LoginSection() {
     } catch (err) {
       const msg = err.response?.data?.error?.message
         || err.response?.data?.message
-        || 'Login failed. Please check again.';
+        || 'Đăng nhập thất bại. Vui lòng kiểm tra lại thông tin.';
       setError(msg);
     } finally {
       setLoading(false);
@@ -103,97 +103,97 @@ export default function LoginSection() {
       <div className="max-w-md mx-auto bg-white rounded-xl border border-gray-200 shadow-sm p-8">
         {/* Tab Headers */}
         <div className="flex justify-center gap-8 mb-6 border-b border-gray-200">
-          <button
-            onClick={() => handleTabChange('login')}
-            className={`font-bold text-2xl pb-3 transition-colors ${
-              activeTab === 'login'
-                ? 'text-emerald-600 border-b-2 border-emerald-600'
-                : 'text-gray-400'
-            }`}
-          >
-            Login
-          </button>
-          <button
-            onClick={() => handleTabChange('register')}
-            className={`font-bold text-2xl pb-3 transition-colors ${
-              activeTab === 'register'
-                ? 'text-emerald-600 border-b-2 border-emerald-600'
-                : 'text-gray-400'
-            }`}
-          >
-            Register
-          </button>
-        </div>
-
-        {/* Error Message */}
-        {error && (
-          <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-600 text-sm">
-            {error}
+            <button
+              onClick={() => handleTabChange('login')}
+              className={`font-bold text-2xl pb-3 transition-colors ${
+                activeTab === 'login'
+                  ? 'text-emerald-600 border-b-2 border-emerald-600'
+                  : 'text-gray-400'
+              }`}
+            >
+              Đăng nhập
+            </button>
+            <button
+              onClick={() => handleTabChange('register')}
+              className={`font-bold text-2xl pb-3 transition-colors ${
+                activeTab === 'register'
+                  ? 'text-emerald-600 border-b-2 border-emerald-600'
+                  : 'text-gray-400'
+              }`}
+            >
+              Đăng ký
+            </button>
           </div>
-        )}
 
-        {/* Login Form */}
-        {activeTab === 'login' && (
-          <div>
-            <p className="text-gray-500 text-sm text-center mb-6">
-              Login with your email or username.
-            </p>
+          {/* Error Message */}
+          {error && (
+            <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-600 text-sm">
+              {error}
+            </div>
+          )}
 
-            <form className="space-y-5" onSubmit={handleLoginSubmit}>
-              <div>
-                <label className="text-gray-700 text-sm block mb-2">
-                  Email or Username <span className="text-emerald-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full h-12 px-4 border border-gray-200 rounded-lg text-sm text-gray-700 focus:border-emerald-500 focus:outline-none transition-colors"
-                  placeholder="Enter email or username"
-                  required
-                />
-              </div>
+          {/* Login Form */}
+          {activeTab === 'login' && (
+            <div>
+              <p className="text-gray-500 text-sm text-center mb-6">
+                Đăng nhập bằng email hoặc tên đăng nhập.
+              </p>
 
-              <div>
-                <div className="flex justify-between items-center mb-2">
-                  <label className="text-gray-700 text-sm block">
-                    Password <span className="text-emerald-500">*</span>
+              <form className="space-y-5" onSubmit={handleLoginSubmit}>
+                <div>
+                  <label className="text-gray-700 text-sm block mb-2">
+                    Email hoặc tên đăng nhập <span className="text-emerald-500">*</span>
                   </label>
-                  <button 
-                    type="button"
-                    onClick={() => setIsForgotModalOpen(true)}
-                    className="text-emerald-600 text-xs font-semibold hover:text-emerald-700 hover:underline"
-                  >
-                    Forgot Password?
-                  </button>
+                  <input
+                    type="text"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full h-12 px-4 border border-gray-200 rounded-lg text-sm text-gray-700 focus:border-emerald-500 focus:outline-none transition-colors"
+                    placeholder="Nhập email hoặc tên đăng nhập"
+                    required
+                  />
                 </div>
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full h-12 px-4 border border-gray-200 rounded-lg text-sm text-gray-700 focus:border-emerald-500 focus:outline-none transition-colors"
-                  placeholder="Enter password"
-                  required
-                />
-              </div>
 
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full h-12 bg-emerald-500 text-white font-bold rounded-lg hover:bg-emerald-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {loading ? 'Logging in...' : 'Login'}
-              </button>
-            </form>
+                <div>
+                  <div className="flex justify-between items-center mb-2">
+                    <label className="text-gray-700 text-sm block">
+                      Mật khẩu <span className="text-emerald-500">*</span>
+                    </label>
+                    <button 
+                      type="button"
+                      onClick={() => setIsForgotModalOpen(true)}
+                      className="text-emerald-600 text-xs font-semibold hover:text-emerald-700 hover:underline"
+                    >
+                      Quên mật khẩu?
+                    </button>
+                  </div>
+                  <input
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full h-12 px-4 border border-gray-200 rounded-lg text-sm text-gray-700 focus:border-emerald-500 focus:outline-none transition-colors"
+                    placeholder="Nhập mật khẩu"
+                    required
+                  />
+                </div>
 
-            <p className="text-gray-500 text-sm text-center mt-6">
-              Don't have an account?{' '}
-              <button onClick={() => handleTabChange('register')} className="text-emerald-600 hover:underline font-medium">
-                Register now
-              </button>
-            </p>
-          </div>
-        )}
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full h-12 bg-emerald-500 text-white font-bold rounded-lg hover:bg-emerald-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {loading ? 'Đang đăng nhập...' : 'Đăng nhập'}
+                </button>
+              </form>
+
+              <p className="text-gray-500 text-sm text-center mt-6">
+                Chưa có tài khoản?{' '}
+                <button onClick={() => handleTabChange('register')} className="text-emerald-600 hover:underline font-medium">
+                  Đăng ký ngay
+                </button>
+              </p>
+            </div>
+          )}
 
         {/* Register Form */}
         {activeTab === 'register' && (

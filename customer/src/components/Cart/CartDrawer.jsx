@@ -53,7 +53,7 @@ export const CartDrawer = () => {
   };
 
   const formatVND = (amount) =>
-    new Intl.NumberFormat('en-US', { style: 'currency', currency: 'VND' }).format(amount);
+    new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
 
   const handleCheckout = () => {
     setIsCartOpen(false);
@@ -101,7 +101,7 @@ export const CartDrawer = () => {
                       <div className="flex items-start justify-between">
                         <Dialog.Title className="text-lg font-bold text-gray-900 flex items-center gap-2">
                           <ShoppingCart className="w-5 h-5 text-emerald-600" />
-                          Shopping Cart
+                          Giỏ hàng
                         </Dialog.Title>
                         <div className="ml-3 flex h-7 items-center">
                           <button
@@ -110,7 +110,7 @@ export const CartDrawer = () => {
                             onClick={() => setIsCartOpen(false)}
                           >
                             <span className="absolute -inset-0.5" />
-                            <span className="sr-only">Close panel</span>
+                            <span className="sr-only">Đóng giỏ hàng</span>
                             <X className="h-6 w-6" aria-hidden="true" />
                           </button>
                         </div>
@@ -123,9 +123,9 @@ export const CartDrawer = () => {
                               <div className="w-20 h-20 bg-gray-50 rounded-full flex items-center justify-center mx-auto mb-4">
                                 <ShoppingCart className="h-10 w-10 text-gray-300" />
                               </div>
-                              <h3 className="text-sm font-medium text-gray-900">Your cart is empty</h3>
+                              <h3 className="text-sm font-medium text-gray-900">Giỏ hàng đang trống</h3>
                               <p className="mt-1 text-sm text-gray-500">
-                                Start adding some items to your cart!
+                                Hãy thêm sản phẩm vào giỏ hàng của bạn!
                               </p>
                               <div className="mt-6">
                                 <button
@@ -133,7 +133,7 @@ export const CartDrawer = () => {
                                   onClick={() => setIsCartOpen(false)}
                                   className="text-sm font-medium text-emerald-600 hover:text-emerald-500"
                                 >
-                                  Continue Shopping &rarr;
+                                  Tiếp tục mua sắm &rarr;
                                 </button>
                               </div>
                             </div>
@@ -203,7 +203,7 @@ export const CartDrawer = () => {
                                           className="font-medium text-red-500 hover:text-red-600 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity"
                                         >
                                           <Trash2 className="w-4 h-4" />
-                                          <span className="sr-only">Remove</span>
+                                          <span className="sr-only">Xóa</span>
                                         </button>
                                       </div>
                                     </div>
@@ -316,11 +316,11 @@ export const CartDrawer = () => {
                     {cartItems.length > 0 && (
                       <div className="border-t border-gray-100 bg-gray-50 px-4 py-6 sm:px-6">
                         <div className="flex justify-between text-base font-bold text-gray-900 mb-4">
-                          <p>Subtotal</p>
+                          <p>Tạm tính</p>
                           <p className="text-emerald-600 text-xl">{formatVND(getCartTotal())}</p>
                         </div>
                         <p className="mt-0.5 text-sm text-gray-500 mb-6">
-                          Shipping and taxes calculated at checkout.
+                          Phí giao hàng và ưu đãi được tính ở bước thanh toán.
                         </p>
                         <div className="grid grid-cols-2 gap-4">
                           <button
@@ -331,14 +331,14 @@ export const CartDrawer = () => {
                             }}
                             className="flex items-center justify-center rounded-xl border border-emerald-500 bg-white px-6 py-3 text-sm font-semibold text-emerald-600 shadow-sm hover:bg-emerald-50 transition-colors"
                           >
-                            View Cart
+                            Xem giỏ hàng
                           </button>
                           <button
                             type="button"
                             onClick={handleCheckout}
                             className="flex items-center justify-center rounded-xl border border-transparent bg-emerald-500 px-6 py-3 text-sm font-semibold text-white shadow-sm shadow-emerald-200 hover:bg-emerald-600 transition-colors"
                           >
-                            Checkout
+                            Thanh toán
                           </button>
                         </div>
                       </div>

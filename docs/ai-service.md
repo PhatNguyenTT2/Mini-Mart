@@ -139,7 +139,7 @@ Returns active bundle metadata and optional offline benchmark summary.
 }
 ```
 
-`offline_metrics` is `null` by default unless `AI_MODEL_CARD_PATH` points to a generated JSON file (never hand-edited; sourced from the thesis VAL pipeline run).
+`offline_metrics` is `null` by default unless `AI_MODEL_CARD_PATH` points to an optional JSON file; leave unset for the defense (official numbers are the thesis TEST tables).
 
 ---
 

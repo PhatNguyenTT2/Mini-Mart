@@ -87,13 +87,13 @@ export const SearchBarSection = () => {
         <div ref={dropdownRef} className="flex-1 max-w-2xl mx-auto relative">
           <form onSubmit={handleSearchSubmit}>
             <div className="flex items-center border-2 border-gray-200 rounded-xl overflow-hidden focus-within:border-emerald-500 transition-colors bg-gray-50 focus-within:bg-white">
-              <label htmlFor="search-input" className="sr-only">Search products</label>
+              <label htmlFor="search-input" className="sr-only">Tìm kiếm sản phẩm</label>
               <input
                 id="search-input"
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search products..."
+                placeholder="Tìm kiếm sản phẩm..."
                 className="flex-1 h-12 px-5 text-sm text-gray-700 placeholder-gray-400 bg-transparent border-none outline-none focus:ring-0 [&::-webkit-search-cancel-button]:hidden"
               />
               {searchQuery && (
@@ -110,7 +110,7 @@ export const SearchBarSection = () => {
                 className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-semibold px-6 h-12 transition-colors shrink-0"
               >
                 <Search className="w-4 h-4" />
-                <span className="hidden sm:inline">Search</span>
+                <span className="hidden sm:inline">Tìm kiếm</span>
               </button>
             </div>
           </form>
@@ -119,7 +119,7 @@ export const SearchBarSection = () => {
           {showDropdown && (
             <div className="absolute top-full left-0 right-0 mt-2 bg-white rounded-xl shadow-xl border border-gray-100 overflow-hidden z-50">
               {isSearching ? (
-                <div className="p-4 text-center text-sm text-gray-500">Searching...</div>
+                <div className="p-4 text-center text-sm text-gray-500">Đang tìm kiếm...</div>
               ) : searchResults.length > 0 ? (
                 <ul className="max-h-96 overflow-y-auto m-0 p-0 list-none">
                   {searchResults.map((product) => (
@@ -179,7 +179,7 @@ export const SearchBarSection = () => {
                 </svg>
               </div>
               <span className="hidden md:block text-sm text-gray-600 group-hover:text-emerald-600 transition-colors font-medium">
-                Orders
+                Đơn hàng
               </span>
             </Link>
           )}
@@ -199,7 +199,7 @@ export const SearchBarSection = () => {
               )}
             </div>
             <span className="hidden md:block text-sm text-gray-600 group-hover:text-emerald-600 transition-colors font-medium">
-              Cart
+              Giỏ hàng
             </span>
           </button>
 
@@ -216,7 +216,7 @@ export const SearchBarSection = () => {
               <button
                 onClick={handleLogout}
                 className="flex items-center gap-1 text-gray-400 hover:text-red-500 transition-colors bg-transparent border-none cursor-pointer p-1"
-                title="Logout"
+                title="Đăng xuất"
               >
                 <LogOut className="w-4 h-4" />
               </button>
@@ -225,7 +225,7 @@ export const SearchBarSection = () => {
             <Link to="/login" className="flex items-center gap-2 no-underline group" aria-label="Account">
               <User className="w-5 h-5 text-gray-500 group-hover:text-emerald-600 transition-colors" />
               <span className="hidden md:block text-sm text-gray-600 group-hover:text-emerald-600 transition-colors font-medium">
-                Login
+                Đăng nhập
               </span>
             </Link>
           )}

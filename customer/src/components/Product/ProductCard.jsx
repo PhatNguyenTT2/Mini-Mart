@@ -9,7 +9,7 @@ import { formatRecommendationReason } from '../../utils/recommendationReason';
  * ProductCard — Customer version
  * Decision.md #4 improvements:
  * - Larger cart button with emerald-100 bg
- * - Hover reveals "Add to Cart" text
+ * - Hover reveals "Thêm vào giỏ" text
  * - Out-of-stock overlay when quantityOnShelf <= 0
  */
 export const ProductCard = ({
@@ -44,7 +44,7 @@ export const ProductCard = ({
     }).format(amount);
   };
 
-  const categoryName = product.category?.name || product.categoryName || 'Uncategorized';
+  const categoryName = product.category?.name || product.categoryName || 'Chưa phân loại';
   const imageUrl = product.image || null;
 
   const basePrice = product.unitPrice || 0;
@@ -147,14 +147,14 @@ export const ProductCard = ({
           <svg className="w-16 h-16 mb-1" fill="currentColor" viewBox="0 0 20 20">
             <path fillRule="evenodd" d="M4 3a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V5a2 2 0 00-2-2H4zm12 12H4l4-8 3 6 2-4 3 6z" clipRule="evenodd" />
           </svg>
-          <span className="text-xs">No Image</span>
+          <span className="text-xs">Chưa có ảnh</span>
         </div>
 
         {/* Out-of-stock overlay */}
         {isOutOfStock && (
           <div className="absolute inset-0 bg-gray-900/30 flex items-center justify-center">
             <span className="bg-gray-800 text-white text-xs font-bold px-4 py-2 rounded-lg shadow-lg">
-              Out of Stock
+              Hết hàng
             </span>
           </div>
         )}
@@ -169,7 +169,7 @@ export const ProductCard = ({
         {/* Inactive Badge */}
         {product.isActive === false && (
           <div className="absolute top-2.5 left-2.5 bg-gray-500 text-white text-xs font-semibold px-2 py-1 rounded-lg">
-            Inactive
+            Ngừng kinh doanh
           </div>
         )}
       </div>
@@ -235,7 +235,7 @@ export const ProductCard = ({
           {/* Cart Button — larger with bg, expands on hover */}
           {isOutOfStock ? (
             <span className="bg-gray-100 text-gray-400 text-xs font-semibold px-3 py-2 rounded-xl">
-              Sold Out
+              Hết hàng
             </span>
           ) : (
             <button
@@ -244,12 +244,12 @@ export const ProductCard = ({
                 ? 'bg-emerald-600 text-white shadow-md px-3.5 py-2'
                 : 'bg-emerald-100 text-emerald-600 px-2.5 py-2'
                 }`}
-              title="Add to cart"
+              title="Thêm vào giỏ"
             >
               <ShoppingCart className="w-4 h-4" />
               <span className={`text-xs whitespace-nowrap transition-all duration-200 overflow-hidden ${isHovered ? 'max-w-[80px] opacity-100' : 'max-w-0 opacity-0'
                 }`}>
-                Add
+                Thêm
               </span>
             </button>
           )}

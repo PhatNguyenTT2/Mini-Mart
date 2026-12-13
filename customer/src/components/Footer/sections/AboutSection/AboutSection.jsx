@@ -1,6 +1,6 @@
 import { MapPin, Phone, Mail } from 'lucide-react';
 
-const ACCOUNT_LINKS = ['Login', 'View Cart', 'Track Order'];
+const ACCOUNT_LINKS = ['Đăng nhập', 'Xem giỏ hàng', 'Theo dõi đơn hàng'];
 
 export default function AboutSection() {
   return (
@@ -12,13 +12,13 @@ export default function AboutSection() {
             🛒 <span className="text-emerald-600">Mini-Mart</span>
           </span>
         </div>
-        <p className="text-gray-600 text-sm mb-5">Online Shopping Platform</p>
+        <p className="text-gray-600 text-sm mb-5">Nền tảng mua sắm trực tuyến</p>
         <div className="space-y-3">
           <div className="flex items-start gap-2 text-sm text-gray-600">
             <MapPin className="w-4 h-4 mt-0.5 shrink-0 text-emerald-500" />
             <div>
-              <span className="font-semibold text-gray-700">Address: </span>
-              <span>Thu Duc, Ho Chi Minh City</span>
+              <span className="font-semibold text-gray-700">Địa chỉ: </span>
+              <span>Thủ Đức, TP. Hồ Chí Minh</span>
             </div>
           </div>
           <div className="flex items-start gap-2 text-sm text-gray-600">
@@ -40,7 +40,7 @@ export default function AboutSection() {
 
       {/* Account */}
       <div>
-        <h3 className="font-bold text-gray-800 text-xl mb-4">Account</h3>
+        <h3 className="font-bold text-gray-800 text-xl mb-4">Tài khoản</h3>
         <ul className="space-y-2 list-none p-0 m-0">
           {ACCOUNT_LINKS.map((link) => (
             <li key={link}>
@@ -52,8 +52,8 @@ export default function AboutSection() {
 
       {/* Payment */}
       <div>
-        <h3 className="font-bold text-gray-800 text-xl mb-2">Safe Payment</h3>
-        <p className="text-gray-500 text-sm mb-4">Secure payment gateway</p>
+        <h3 className="font-bold text-gray-800 text-xl mb-2">Thanh toán an toàn</h3>
+        <p className="text-gray-500 text-sm mb-4">Cổng thanh toán bảo mật</p>
         <div className="flex gap-3 items-center">
           <div className="bg-gray-100 rounded-lg px-4 py-2 text-gray-700 text-xs font-bold">VISA</div>
           <div className="bg-gray-100 rounded-lg px-4 py-2 text-gray-700 text-xs font-bold">MasterCard</div>

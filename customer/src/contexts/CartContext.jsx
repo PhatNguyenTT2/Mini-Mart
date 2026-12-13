@@ -137,7 +137,7 @@ export function CartProvider({ children }) {
       return [...prevItems, { ...product, quantity: qty }];
     });
 
-    toast.success(`${product.name} added to cart`);
+    toast.success(`Đã thêm ${product.name} vào giỏ hàng`);
     openCartTemporarily();
   }, [openCartTemporarily]);
 
@@ -176,10 +176,10 @@ export function CartProvider({ children }) {
     });
 
     if (addedCount > 0) {
-      toast.success(`${addedCount} items added to cart`);
+      toast.success(`Đã thêm ${addedCount} sản phẩm vào giỏ hàng`);
       openCartTemporarily();
     } else {
-      toast.error('Products are out of stock');
+      toast.error('Sản phẩm đã hết hàng');
     }
   }, [openCartTemporarily]);
 

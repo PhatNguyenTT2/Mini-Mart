@@ -7,9 +7,9 @@ export default function InformationSection() {
         <div className="flex flex-wrap items-center justify-between gap-6">
           {/* Copyright */}
           <p className="text-gray-400 text-sm">
-            © 2026 Mini-Mart — Online Shopping
+            © 2026 Mini-Mart — Mua sắm trực tuyến
             <br />
-            All rights reserved
+            Bảo lưu mọi quyền
           </p>
 
           {/* Hotline */}
@@ -19,7 +19,7 @@ export default function InformationSection() {
               <a href="tel:1900888123" className="font-bold text-emerald-600 text-xl leading-tight no-underline block">
                 1900-888-123
               </a>
-              <p className="text-gray-400 text-xs tracking-wide">24/7 Support</p>
+              <p className="text-gray-400 text-xs tracking-wide">Hỗ trợ 24/7</p>
             </div>
           </div>
         </div>

@@ -18,7 +18,7 @@ export const HeaderSection = () => {
   ];
 
   if (!isLoggedIn) {
-    navigationItems.push({ label: t('common.login', 'Login'), to: '/login' });
+    navigationItems.push({ label: t('common.login', 'Đăng nhập'), to: '/login' });
   }
 
   useEffect(() => {
@@ -112,7 +112,7 @@ export const HeaderSection = () => {
             <a href="tel:1900888123" className="font-bold text-emerald-600 text-base no-underline">
               1900-888-123
             </a>
-            <span className="text-xs text-gray-400">24/7 Support</span>
+            <span className="text-xs text-gray-400">Hỗ trợ 24/7</span>
           </div>
 
           <div className="flex items-center gap-1 border-l border-gray-200 pl-3">

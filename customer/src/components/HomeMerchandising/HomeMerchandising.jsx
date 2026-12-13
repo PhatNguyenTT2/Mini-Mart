@@ -24,6 +24,7 @@ export default function HomeMerchandising() {
   const [categoryTree, setCategoryTree] = useState([]);
   const [products, setProducts] = useState([]);
   const [recommended, setRecommended] = useState([]);
+  const [isPersonalized, setIsPersonalized] = useState(false);
   const [buyAgainProducts, setBuyAgainProducts] = useState([]);
   const [recentlyViewed, setRecentlyViewed] = useState([]);
   const [displayCount, setDisplayCount] = useState(PRODUCTS_PER_PAGE);
@@ -109,6 +110,7 @@ export default function HomeMerchandising() {
     const inStock = products.filter(p => p.quantityOnShelf > 0 && p.unitPrice > 0);
     if (!selectedStore?.id || inStock.length === 0) {
       setRecommended([]);
+      setIsPersonalized(false);
       return;
     }
     let cancelled = false;
@@ -154,10 +156,14 @@ export default function HomeMerchandising() {
             requestId
           };
         });
-        if (!cancelled) setRecommended(hydrated);
+        if (!cancelled) {
+          setIsPersonalized(Boolean(res?.data?.data?.personalized));
+          setRecommended(hydrated);
+        }
       })
       .catch(() => {
         if (!cancelled) {
+          setIsPersonalized(false);
           setRecommended(inStock.slice(0, 5).map(p => ({ ...p, topSource: 'organic', reason: 'popular' })));
         }
       });
@@ -328,8 +334,8 @@ export default function HomeMerchandising() {
   // Get the selected root for display
   const selectedRoot = categoryTree.find(c => c.id === selectedRootId);
   const sectionTitle = selectedSubId
-    ? selectedRoot?.children?.find(c => c.id === selectedSubId)?.name || 'Products'
-    : selectedRoot?.name || 'All Products';
+    ? selectedRoot?.children?.find(c => c.id === selectedSubId)?.name || 'Sản phẩm'
+    : selectedRoot?.name || 'Tất cả sản phẩm';
 
   return (
     <div className="space-y-10">
@@ -342,20 +348,20 @@ export default function HomeMerchandising() {
             <div className="flex-[0_0_100%] min-w-0 relative bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-400 p-8 md:p-12 lg:p-16">
               <div className="relative z-10 max-w-lg">
                 <span className="inline-block bg-white/20 backdrop-blur-sm text-white text-xs font-bold px-3 py-1 rounded-full mb-4 uppercase tracking-wider">
-                  Fresh & Quality
+                  Tươi ngon & Chất lượng
                 </span>
                 <h1 className="text-3xl md:text-4xl lg:text-5xl font-bold text-white mb-4 leading-tight">
-                  Fresh Groceries<br />
-                  <span className="text-emerald-100">Delivered to You</span>
+                  Thực phẩm tươi ngon<br />
+                  <span className="text-emerald-100">Giao tận tay bạn</span>
                 </h1>
                 <p className="text-emerald-50 text-base md:text-lg mb-6 leading-relaxed">
-                  Browse hundreds of products from your local store with the best prices and freshest quality.
+                  Khám phá hàng trăm sản phẩm tại chi nhánh gần bạn với giá tốt và chất lượng tươi mới.
                 </p>
                 <button
                   onClick={() => document.getElementById('products-section')?.scrollIntoView({ behavior: 'smooth' })}
                   className="bg-white text-emerald-600 font-bold text-sm px-6 py-3 rounded-xl hover:bg-emerald-50 transition-colors shadow-lg"
                 >
-                  Shop Now →
+                  Mua sắm ngay →
                 </button>
               </div>
               <div className="absolute right-0 top-0 w-1/2 h-full opacity-10 pointer-events-none">
@@ -369,20 +375,20 @@ export default function HomeMerchandising() {
             <div className="flex-[0_0_100%] min-w-0 relative bg-gradient-to-r from-orange-500 via-amber-500 to-yellow-400 p-8 md:p-12 lg:p-16">
               <div className="relative z-10 max-w-lg">
                 <span className="inline-block bg-white/20 backdrop-blur-sm text-white text-xs font-bold px-3 py-1 rounded-full mb-4 uppercase tracking-wider">
-                  Weekend Special
+                  Ưu đãi cuối tuần
                 </span>
                 <h1 className="text-3xl md:text-4xl lg:text-5xl font-bold text-white mb-4 leading-tight">
-                  Up to 50% Off<br />
-                  <span className="text-orange-100">On Selected Items</span>
+                  Giảm đến 50%<br />
+                  <span className="text-orange-100">Cho nhiều mặt hàng chọn lọc</span>
                 </h1>
                 <p className="text-orange-50 text-base md:text-lg mb-6 leading-relaxed">
-                  Don't miss out on our biggest weekend sale. Stock up your pantry with massive discounts.
+                  Đừng bỏ lỡ đợt ưu đãi lớn cuối tuần với nhiều mặt hàng thiết yếu giá tiết kiệm.
                 </p>
                 <button
                   onClick={() => { setSelectedRootId(null); document.getElementById('products-section')?.scrollIntoView({ behavior: 'smooth' }); }}
                   className="bg-white text-orange-600 font-bold text-sm px-6 py-3 rounded-xl hover:bg-orange-50 transition-colors shadow-lg"
                 >
-                  View Deals →
+                  Xem ưu đãi →
                 </button>
               </div>
               <div className="absolute right-0 top-0 w-1/2 h-full opacity-10 pointer-events-none">
@@ -395,20 +401,20 @@ export default function HomeMerchandising() {
             <div className="flex-[0_0_100%] min-w-0 relative bg-gradient-to-r from-blue-600 via-indigo-500 to-purple-500 p-8 md:p-12 lg:p-16">
               <div className="relative z-10 max-w-lg">
                 <span className="inline-block bg-white/20 backdrop-blur-sm text-white text-xs font-bold px-3 py-1 rounded-full mb-4 uppercase tracking-wider">
-                  Fast Delivery
+                  Giao hàng nhanh
                 </span>
                 <h1 className="text-3xl md:text-4xl lg:text-5xl font-bold text-white mb-4 leading-tight">
-                  Same Day Delivery<br />
-                  <span className="text-blue-100">Right to Your Door</span>
+                  Giao nhanh trong ngày<br />
+                  <span className="text-blue-100">Tận cửa nhà bạn</span>
                 </h1>
                 <p className="text-blue-50 text-base md:text-lg mb-6 leading-relaxed">
-                  Order before 2 PM and get your groceries delivered within hours. Freshness guaranteed.
+                  Đặt hàng trước 14h để nhận thực phẩm trong vài giờ. Cam kết tươi ngon.
                 </p>
                 <button
                   onClick={() => document.getElementById('products-section')?.scrollIntoView({ behavior: 'smooth' })}
                   className="bg-white text-blue-600 font-bold text-sm px-6 py-3 rounded-xl hover:bg-blue-50 transition-colors shadow-lg inline-flex items-center gap-2"
                 >
-                  <span>Order Now</span>
+                  <span>Đặt hàng ngay</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
@@ -431,17 +437,17 @@ export default function HomeMerchandising() {
               <div className="flex items-center gap-2 mb-1.5">
                 <span className="inline-flex items-center gap-1.5 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 text-xs font-semibold px-2.5 py-0.5 rounded-full">
                   <Bot className="w-3.5 h-3.5" />
-                  <span>Recommended from Chatbot</span>
+                  <span>Gợi ý từ trợ lý</span>
                 </span>
                 <span className="text-xs text-slate-400 font-medium">
-                  Live Intent Context
+                  Theo ngữ cảnh trò chuyện
                 </span>
               </div>
               <h2 className="text-xl font-bold tracking-tight text-white font-['Poppins',sans-serif]">
-                Suggestions Based on Your Chat Session
+                Gợi ý theo phiên trò chuyện của bạn
               </h2>
               <p className="text-xs text-slate-400 mt-1">
-                Direct recommendations based on your conversation with our AI Assistant
+                Sản phẩm đề xuất trực tiếp từ cuộc trò chuyện với trợ lý
               </p>
             </div>
           </div>
@@ -477,7 +483,7 @@ export default function HomeMerchandising() {
               <span className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shadow-xs">
                 <History className="w-4 h-4" />
               </span>
-              <span>Recently Viewed</span>
+              <span>Đã xem gần đây</span>
             </h2>
           </div>
 
@@ -520,14 +526,14 @@ export default function HomeMerchandising() {
             <span className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shadow-xs">
               <Grid className="w-4 h-4" />
             </span>
-            <span>Browse by Category</span>
+            <span>Danh mục sản phẩm</span>
           </h2>
           {selectedRootId && (
             <button
               onClick={() => { setSelectedRootId(null); setSelectedSubId(null); setExpandedRoot(null); }}
               className="text-sm text-emerald-600 hover:text-emerald-700 font-semibold transition-colors inline-flex items-center gap-1"
             >
-              <span>View All</span>
+              <span>Xem tất cả</span>
               <ChevronRight className="w-4 h-4" />
             </button>
           )}
@@ -622,10 +628,12 @@ export default function HomeMerchandising() {
               <span className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center shadow-xs">
                 <Sparkles className="w-4 h-4" />
               </span>
-              <span>Recommended For You</span>
+              <span>Gợi ý cho bạn</span>
             </h2>
             <p className="text-sm text-gray-500 mt-1">
-              Personalized picks by Mini-Mart AI (Hybrid ranker)
+              {isPersonalized
+                ? 'Đề xuất cá nhân hóa từ hệ gợi ý lai (Hybrid)'
+                : 'Sản phẩm đang được mua nhiều tại chi nhánh'}
             </p>
           </div>
         </div>
@@ -675,7 +683,7 @@ export default function HomeMerchandising() {
                 <span>Mua lại</span>
               </h2>
               <p className="text-sm text-gray-500 mt-1">
-                Sản phẩm bạn thường mua và đang còn hàng tại chi nhánh này
+                Sản phẩm bạn đã mua và đang còn hàng tại chi nhánh này
               </p>
             </div>
           </div>
@@ -711,9 +719,9 @@ export default function HomeMerchandising() {
               <span className="w-8 h-8 rounded-lg bg-red-50 text-red-600 flex items-center justify-center shadow-xs">
                 <Tag className="w-4 h-4" />
               </span>
-              <span>Hot Promotions</span>
+              <span>Khuyến mãi nổi bật</span>
             </h2>
-            <p className="text-sm text-gray-500 mt-1">Super savings on your favorite products</p>
+            <p className="text-sm text-gray-500 mt-1">Tiết kiệm hơn cho các sản phẩm bạn yêu thích</p>
           </div>
         </div>
 
@@ -725,7 +733,7 @@ export default function HomeMerchandising() {
           </div>
         ) : products.filter(p => (p.discountPercentage || 0) > 0).length === 0 ? (
           <div className="bg-orange-50 border border-orange-200 rounded-2xl p-6 text-center text-orange-800">
-            Currently there are no dynamic promotions available. Check back later!
+            Hiện chưa có chương trình khuyến mãi đang diễn ra. Vui lòng quay lại sau!
           </div>
         ) : (
           <>
@@ -758,7 +766,7 @@ export default function HomeMerchandising() {
                   onClick={() => setPromoDisplayCount(prev => prev + 10)}
                   className="bg-red-50 border border-red-200 hover:bg-red-100 text-red-600 font-semibold text-sm px-6 py-2.5 rounded-xl transition-all duration-200 flex items-center gap-2"
                 >
-                  <span>View More Promotions ({products.filter(p => (p.discountPercentage || 0) > 0).length - promoDisplayCount} remaining)</span>
+                  <span>Xem thêm khuyến mãi (còn {products.filter(p => (p.discountPercentage || 0) > 0).length - promoDisplayCount} sản phẩm)</span>
                   <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
@@ -779,23 +787,23 @@ export default function HomeMerchandising() {
             </h2>
             {!loading && (
               <p className="text-sm text-gray-500 mt-1">
-                {filteredProducts.length} products available
+                {filteredProducts.length} sản phẩm hiện có
               </p>
             )}
           </div>
           {!loading && filteredProducts.length > 0 && (
             <div className="flex items-center gap-2">
-              <label htmlFor="sort-by" className="text-sm text-gray-500 font-medium hidden sm:block">Sort by:</label>
+              <label htmlFor="sort-by" className="text-sm text-gray-500 font-medium hidden sm:block">Sắp xếp:</label>
               <select
                 id="sort-by"
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value)}
                 className="bg-white border border-gray-200 text-gray-700 text-sm rounded-lg focus:ring-emerald-500 focus:border-emerald-500 block p-2 outline-none"
               >
-                <option value="default">Default</option>
-                <option value="price_asc">Price: Low to High</option>
-                <option value="price_desc">Price: High to Low</option>
-                <option value="name_asc">Name: A-Z</option>
+                <option value="default">Mặc định</option>
+                <option value="price_asc">Giá: Thấp đến cao</option>
+                <option value="price_desc">Giá: Cao đến thấp</option>
+                <option value="name_asc">Tên: A-Z</option>
               </select>
             </div>
           )}
@@ -821,15 +829,15 @@ export default function HomeMerchandising() {
         ) : filteredProducts.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-20 text-center">
             <div className="text-5xl mb-4">🔍</div>
-            <h3 className="text-lg font-bold text-gray-800 mb-2">No products found</h3>
+            <h3 className="text-lg font-bold text-gray-800 mb-2">Không tìm thấy sản phẩm</h3>
             <p className="text-sm text-gray-500 mb-4">
-              Try selecting a different category or clear your filter.
+              Hãy thử chọn danh mục khác hoặc xóa bộ lọc.
             </p>
             <button
               onClick={() => { setSelectedRootId(null); setSelectedSubId(null); setExpandedRoot(null); }}
               className="text-emerald-600 font-semibold text-sm hover:text-emerald-700 transition-colors"
             >
-              View All Products →
+              Xem tất cả sản phẩm →
             </button>
           </div>
         ) : (

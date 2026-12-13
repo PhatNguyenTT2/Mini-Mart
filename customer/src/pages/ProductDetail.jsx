@@ -158,8 +158,11 @@ export default function ProductDetail() {
               inventoryMap
             );
 
-            setBoughtTogether(fetchedBought.slice(0, 5));
-            setSimilarProducts(fetchedSimilar.slice(0, 5));
+            const visibleBought = fetchedBought.slice(0, 5);
+            const boughtIds = new Set(visibleBought.map(p => Number(p.id)));
+            const dedupedSimilar = fetchedSimilar.filter(p => !boughtIds.has(Number(p.id)));
+            setBoughtTogether(visibleBought);
+            setSimilarProducts(dedupedSimilar.slice(0, 5));
           }
         } catch (relErr) {
           console.error('Failed to fetch /chatbot/related, falling back to category', relErr);
@@ -369,7 +372,7 @@ export default function ProductDetail() {
             onClick={() => navigate('/')}
             className="hover:text-emerald-600 transition-colors"
           >
-            Home
+            Trang chủ
           </button>
           <span className="text-gray-300">/</span>
           {product.category?.name && (
@@ -407,14 +410,14 @@ export default function ProductDetail() {
                 <svg className="w-24 h-24 mb-2" fill="currentColor" viewBox="0 0 20 20">
                   <path fillRule="evenodd" d="M4 3a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V5a2 2 0 00-2-2H4zm12 12H4l4-8 3 6 2-4 3 6z" clipRule="evenodd" />
                 </svg>
-                <span className="text-sm">No Image</span>
+                <span className="text-sm">Chưa có ảnh</span>
               </div>
 
               {/* Out-of-stock overlay */}
               {isOutOfStock && (
                 <div className="absolute inset-0 bg-gray-900/30 rounded-2xl flex items-center justify-center">
                   <span className="bg-gray-800 text-white text-sm font-bold px-6 py-3 rounded-xl shadow-lg">
-                    Out of stock at this store
+                    Hết hàng tại chi nhánh này
                   </span>
                 </div>
               )}
@@ -432,7 +435,7 @@ export default function ProductDetail() {
           <div className="flex flex-col">
             {/* Category */}
             <span className="text-xs text-gray-400 uppercase tracking-wider font-semibold mb-2">
-              {product.categoryName || 'Uncategorized'}
+              {product.categoryName || 'Chưa phân loại'}
             </span>
 
             {/* Product Name */}
@@ -465,7 +468,7 @@ export default function ProductDetail() {
             {/* Store info */}
             <div className="text-sm text-gray-500 mb-4 flex items-center gap-1.5">
               <Package className="w-4 h-4" />
-              Store: <span className="font-medium text-gray-700">{selectedStore?.name || 'Not selected'}</span>
+              Chi nhánh: <span className="font-medium text-gray-700">{selectedStore?.name || 'Chưa chọn'}</span>
             </div>
 
             {/* ── FEFO Batch Table ── */}
@@ -510,17 +513,17 @@ export default function ProductDetail() {
               >
                 <ShoppingCart className="w-5 h-5" />
                 {addedToCart
-                  ? '✓ Added to cart!'
+                  ? '✓ Đã thêm vào giỏ!'
                   : isOutOfStock
-                    ? 'Out of stock'
-                    : 'Add to cart'}
+                    ? 'Hết hàng'
+                    : 'Thêm vào giỏ'}
               </button>
             </div>
 
             {/* Total price hint */}
             {!isOutOfStock && quantity > 1 && (
               <p className="text-sm text-gray-400 mt-2">
-                Total: <span className="font-semibold text-gray-600">{formatVND(priceInfo.finalPrice * quantity)}</span>
+                Tạm tính: <span className="font-semibold text-gray-600">{formatVND(priceInfo.finalPrice * quantity)}</span>
               </p>
             )}
 
@@ -566,16 +569,16 @@ export default function ProductDetail() {
 
             {/* ── Product Description ── */}
             <div className="mt-8 border-t border-gray-100 pt-6">
-              <h3 className="text-lg font-bold text-gray-800 mb-3">Product Description</h3>
+              <h3 className="text-lg font-bold text-gray-800 mb-3">Mô tả sản phẩm</h3>
               <div className={`text-sm text-gray-600 leading-relaxed whitespace-pre-line ${!descExpanded ? 'line-clamp-4' : ''}`}>
-                {product.description || 'Description is being updated.'}
+                {product.description || 'Đang cập nhật mô tả sản phẩm.'}
               </div>
               {product.description && product.description.length > 200 && (
                 <button
                   onClick={() => setDescExpanded(!descExpanded)}
                   className="text-emerald-600 hover:text-emerald-700 text-sm font-semibold mt-2"
                 >
-                  {descExpanded ? 'Show less' : 'Read more'}
+                  {descExpanded ? 'Thu gọn' : 'Xem thêm'}
                 </button>
               )}
             </div>
@@ -609,10 +612,14 @@ export default function ProductDetail() {
                       relProduct.confidence >= 0.995
                         ? 'Hầu như luôn mua cùng'
                         : relProduct.confidence > 0
-                          ? `${Math.round(relProduct.confidence * 100)}% khách mua cùng`
+                          ? `${Math.round(relProduct.confidence * 100)}% đơn có món này cũng mua`
                           : 'Thường mua cùng'
                     }
-                    reasonTooltip="Tỉ lệ đơn có A cũng có B (confidence của luật)"
+                    reasonTooltip={
+                      relProduct.confidence > 0
+                        ? `Trong các đơn có "${product.name}", ${Math.round(relProduct.confidence * 100)}% có thêm sản phẩm này (độ tin cậy của luật kết hợp)`
+                        : `Sản phẩm thường được mua cùng "${product.name}"`
+                    }
                     onAddToCart={(p) => {
                       addToCart({
                         id: p.id,
@@ -676,7 +683,7 @@ export default function ProductDetail() {
         {/* Fallback Related Products Section when /related fails or returns empty */}
         {boughtTogether.length === 0 && similarProducts.length === 0 && relatedProducts.length > 0 && (
           <section className="mt-16 pt-10 border-t border-gray-100">
-            <h2 className="text-2xl font-bold text-gray-800 mb-6">You Might Also Like</h2>
+            <h2 className="text-2xl font-bold text-gray-800 mb-6">Có thể bạn cũng thích</h2>
             <Suspense fallback={
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
                 {Array.from({ length: 5 }).map((_, i) => (
@@ -723,7 +730,7 @@ function BatchTable({ batches, formatDate, storeName }) {
         <div className="flex items-center gap-2 text-amber-700">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span className="text-sm font-medium">
-            Product is currently out of stock at this store
+            Sản phẩm hiện đang hết hàng tại chi nhánh này
           </span>
         </div>
       </div>
@@ -736,7 +743,7 @@ function BatchTable({ batches, formatDate, storeName }) {
       <div className="px-4 py-3 bg-white border-b border-gray-100">
         <h3 className="text-sm font-bold text-gray-800 flex items-center gap-2">
           <Package className="w-4 h-4 text-emerald-600" />
-          Available batches at {storeName || 'store'}
+          Các lô đang có tại {storeName || 'chi nhánh'}
         </h3>
       </div>
 
@@ -756,7 +763,7 @@ function BatchTable({ batches, formatDate, storeName }) {
       <div className="px-4 py-2.5 bg-emerald-50 border-t border-emerald-100">
         <p className="text-xs text-emerald-700 flex items-center gap-1.5">
           <Leaf className="w-3.5 h-3.5" />
-          System automatically dispatches batches expiring first (FEFO)
+          Hệ thống tự động xuất lô cận hạn trước (FEFO)
         </p>
       </div>
     </div>
@@ -777,16 +784,16 @@ function BatchRow({ batch, index, formatDate }) {
         <div>
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold text-gray-800">
-              Batch {batch.batchCode}
+              Lô {batch.batchCode}
             </span>
             {index === 0 && (
               <span className="text-[10px] font-bold bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full">
-                Dispatch first
+                Xuất trước
               </span>
             )}
             {batch.promotionApplied === 'auto_fresh' && (
               <span className="text-[10px] font-bold bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full flex items-center gap-0.5">
-                Fresh Discount
+                Giảm giá cận hạn
               </span>
             )}
           </div>
@@ -796,8 +803,8 @@ function BatchRow({ batch, index, formatDate }) {
             <Clock className={`w-3 h-3 ${expiryStatus.iconColor}`} />
             <span className={`text-xs font-medium ${expiryStatus.textColor}`}>
               {batch.expiryDate
-                ? `EXP: ${formatDate(batch.expiryDate)}`
-                : 'No EXP'}
+                ? `HSD: ${formatDate(batch.expiryDate)}`
+                : 'Không có HSD'}
               {expiryStatus.label && ` · ${expiryStatus.label}`}
             </span>
           </div>
@@ -809,7 +816,7 @@ function BatchRow({ batch, index, formatDate }) {
         <span className="text-sm font-bold text-gray-700">
           {batch.quantityAvailable}
         </span>
-        <span className="text-xs text-gray-400 ml-1">items</span>
+        <span className="text-xs text-gray-400 ml-1">sp</span>
       </div>
     </div>
   );
@@ -836,7 +843,7 @@ function getExpiryStatus(expiryDate) {
       dotColor: 'bg-red-500',
       iconColor: 'text-red-500',
       textColor: 'text-red-600',
-      label: 'Expired'
+      label: 'Hết hạn'
     };
   }
   if (diffDays <= 7) {
@@ -844,7 +851,7 @@ function getExpiryStatus(expiryDate) {
       dotColor: 'bg-red-500',
       iconColor: 'text-red-500',
       textColor: 'text-red-600',
-      label: `${diffDays} days left`
+      label: `Còn ${diffDays} ngày`
     };
   }
   if (diffDays <= 30) {
@@ -852,7 +859,7 @@ function getExpiryStatus(expiryDate) {
       dotColor: 'bg-amber-400',
       iconColor: 'text-amber-500',
       textColor: 'text-amber-600',
-      label: `${diffDays} days left`
+      label: `Còn ${diffDays} ngày`
     };
   }
   return {
